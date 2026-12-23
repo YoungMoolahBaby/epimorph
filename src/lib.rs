@@ -10,6 +10,7 @@
 pub mod chromatin;
 pub mod gaps;
 pub mod matrix;
+pub mod mex;
 pub mod normalize;
 pub mod orthologs;
 pub mod paracrine;

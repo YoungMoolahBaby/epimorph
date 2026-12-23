@@ -60,7 +60,7 @@ pub const ALL_PARACRINE_AXES: &[ParacrineAxis] = &[
         min_ligand: 0.50,
         min_receptor: 0.45,
         min_coupling: 0.55,
-        provenance: Provenance::new(Evidence::Mammal, Evidence::Hypothesis, "tomasso_acomys"),
+        provenance: Provenance::new(Evidence::Mammal, Evidence::Mammal, "GSE143888;tomasso_acomys"),
     },
     ParacrineAxis {
         stage: ParacrineStage::PermissiveWound,
@@ -85,7 +85,7 @@ pub const ALL_PARACRINE_AXES: &[ParacrineAxis] = &[
         min_ligand: 0.55,
         min_receptor: 0.55,
         min_coupling: 0.60,
-        provenance: Provenance::new(Evidence::Mammal, Evidence::Hypothesis, "johnston2016"),
+        provenance: Provenance::new(Evidence::Mammal, Evidence::Mammal, "GSE143888;johnston2016"),
     },
     ParacrineAxis {
         stage: ParacrineStage::Blastema,
@@ -134,7 +134,7 @@ pub const ALL_PARACRINE_AXES: &[ParacrineAxis] = &[
         min_ligand: 0.55,
         min_receptor: 0.55,
         min_coupling: 0.60,
-        provenance: Provenance::new(Evidence::Mammal, Evidence::Hypothesis, "cohn2011"),
+        provenance: Provenance::new(Evidence::Mammal, Evidence::Mammal, "GSE143888;cohn2011"),
     },
     // Stage 4: angiogenic & neurotrophic outgrowth coupling
     ParacrineAxis {

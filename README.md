@@ -35,7 +35,10 @@ with the regenerating vertebrate limb.
   bottlenecks.
 - [docs/cross-species.md](file:///C:/dev/epimorph/docs/cross-species.md) — Comparative regenerative gap ledger
   across Axolotl → *Acomys* → *Mus* → Adult Human with falsifiable milestones.
-- [docs/roadmap.md](file:///C:/dev/epimorph/docs/roadmap.md) — Phased build plan and specifications (Phases 0–5,
+- [docs/calibration-gse143888.md](file:///C:/dev/epimorph/docs/calibration-gse143888.md) — Empirical calibration
+  report from real NCBI GEO `GSE143888` (40,190 single cells, 302.7M UMIs across `UA`, `11dpa`, `12dpa`, `14dpa`,
+  `17dpa`) documenting validated paracrine/blastema biology and 5 real-data prior corrections.
+- [docs/roadmap.md](file:///C:/dev/epimorph/docs/roadmap.md) — Phased build plan and specifications (Phases 0–6,
   all implemented and Goodhart-gated).
 
 ## The Goodhart-gated program
@@ -82,9 +85,12 @@ A dependency-free Rust crate:
   `raw-counts` with background-gene and library-size guards, `log2-cpm`) + matched-baseline `log2FC`.
 - [src/matrix.rs](file:///C:/dev/epimorph/src/matrix.rs) — Single- and multi-sample CSV/TSV reader (UTF-8 BOM
   and R-quoted CSV safe, case-insensitive duplicate-gene collision aggregation + warnings).
-- [src/main.rs](file:///C:/dev/epimorph/src/main.rs) — CLI (`simulate`, `sweep`, `audit`, `spatial`, `paracrine`, `gaps`, `provenance`).
-- [tests/program.rs](file:///C:/dev/epimorph/tests/program.rs) & `tests/phase1..5.rs` — 66 integration,
-  bioinformatics, spatial, paracrine, envelope-sweep, gap-ledger, CLI, and red-team Goodhart tests.
+- [src/mex.rs](file:///C:/dev/epimorph/src/mex.rs) — Zero-dependency streaming 10x Cell Ranger MEX (`genes.tsv` +
+  `matrix.mtx`) whole-tissue and orthogonal marker-stratified compartment pseudobulk aggregator.
+- [src/main.rs](file:///C:/dev/epimorph/src/main.rs) — CLI (`simulate`, `sweep`, `audit`, `spatial`, `paracrine`, `gaps`, `mex-pseudobulk`, `provenance`).
+- [tests/program.rs](file:///C:/dev/epimorph/tests/program.rs) & `tests/phase1..6.rs` — 70 integration,
+  bioinformatics, spatial, paracrine, envelope-sweep, gap-ledger, real-GEO `GSE143888`, CLI, and red-team
+  Goodhart tests.
 
 ```bash
 cargo run -- simulate

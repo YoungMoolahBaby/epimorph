@@ -9,6 +9,7 @@ use epimorph::chromatin::{
 };
 use epimorph::gaps::{adult_human_blockers, CROSS_SPECIES_LEDGER};
 use epimorph::matrix::{parse_matrix, CollisionPolicy};
+use epimorph::mex::{aggregate_mex_compartments, aggregate_mex_whole, COMPARTMENTS};
 use epimorph::normalize::{
     normalize_mapped_sample, panel_mean_log2fc, InputScale, CLASS_SATURATION_SPECS,
 };
@@ -40,6 +41,7 @@ USAGE:
   epimorph spatial <spots.tsv|csv> [--format table|json]
   epimorph paracrine <compartments.tsv|csv> --stage <wound|blastema|patterning|outgrowth> [OPTIONS]
   epimorph gaps [--stage <0..6>] [--blockers-only] [--format table|json]
+  epimorph mex-pseudobulk --mode <whole|compartments> [--scale raw-counts|log2-cpm] [--panel-only] --out <out.tsv> <spec...>
   epimorph provenance
 
 AUDIT OPTIONS:
@@ -1366,6 +1368,235 @@ fn cmd_gaps(args: &[String]) -> i32 {
     0
 }
 
+fn panel_gene_set_upper() -> std::collections::BTreeSet<String> {
+    let mut set = std::collections::BTreeSet::new();
+    for panel in ALL_PANELS {
+        for &g in panel.genes {
+            set.insert(g.to_ascii_uppercase());
+        }
+    }
+    for rel in MOUSE_ORTHOLOGS {
+        match *rel {
+            OrthologRelation::OneToOne { mouse, human }
+            | OrthologRelation::DivergentWarning { mouse, human, .. } => {
+                set.insert(mouse.to_ascii_uppercase());
+                set.insert(human.to_ascii_uppercase());
+            }
+            OrthologRelation::FunctionalHomolog { mouse, human, .. } => {
+                set.insert(human.to_ascii_uppercase());
+                for &m in mouse {
+                    set.insert(m.to_ascii_uppercase());
+                }
+            }
+        }
+    }
+    set
+}
+
+fn cmd_mex_pseudobulk(args: &[String]) -> i32 {
+    let mut mode = "whole".to_string();
+    let mut out_scale = "log2-cpm".to_string();
+    let mut panel_only = false;
+    let mut out_path: Option<String> = None;
+    let mut provenance_note = "10x_mex_pseudobulk".to_string();
+    let mut specs: Vec<String> = Vec::new();
+
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--mode" => {
+                i += 1;
+                if i >= args.len() {
+                    eprintln!("error: --mode requires 'whole' or 'compartments'");
+                    return 1;
+                }
+                mode = args[i].to_ascii_lowercase();
+            }
+            "--scale" => {
+                i += 1;
+                if i >= args.len() {
+                    eprintln!("error: --scale requires 'raw-counts' or 'log2-cpm'");
+                    return 1;
+                }
+                out_scale = args[i].to_ascii_lowercase();
+            }
+            "--panel-only" => panel_only = true,
+            "--out" => {
+                i += 1;
+                if i >= args.len() {
+                    eprintln!("error: --out requires a file path");
+                    return 1;
+                }
+                out_path = Some(args[i].clone());
+            }
+            "--note" => {
+                i += 1;
+                if i >= args.len() {
+                    eprintln!("error: --note requires a string");
+                    return 1;
+                }
+                provenance_note = args[i].clone();
+            }
+            other if other.starts_with("--") => {
+                eprintln!("error: unknown mex-pseudobulk flag '{}'", other);
+                return 1;
+            }
+            spec => specs.push(spec.to_string()),
+        }
+        i += 1;
+    }
+
+    let out_file = match out_path {
+        Some(p) => p,
+        None => {
+            eprintln!("error: --out <path> is required");
+            return 1;
+        }
+    };
+    if specs.is_empty() {
+        eprintln!("error: provide one or more input specs");
+        return 1;
+    }
+
+    let keep_set = panel_gene_set_upper();
+    let mut out = String::new();
+    out.push_str(&format!("# PROVENANCE: {}\n", provenance_note));
+    out.push_str(&format!("# Scale: {} (computed over exact genome-wide library UMI sums)\n", out_scale));
+
+    if mode == "whole" {
+        // Each spec: name|genes.tsv|matrix.mtx
+        let mut names = Vec::new();
+        let mut results = Vec::new();
+        for s in &specs {
+            let parts: Vec<&str> = s.split('|').collect();
+            if parts.len() != 3 {
+                eprintln!("error: whole-mode spec must be 'name|genes.tsv|matrix.mtx', got '{}'", s);
+                return 1;
+            }
+            let res = match aggregate_mex_whole(std::path::Path::new(parts[1]), std::path::Path::new(parts[2])) {
+                Ok(r) => r,
+                Err(e) => {
+                    eprintln!("mex error on '{}': {}", parts[0], e);
+                    return 1;
+                }
+            };
+            out.push_str(&format!(
+                "# Sample {}: cells={}, total_umis={}\n",
+                parts[0], res.total_cells, res.total_umis
+            ));
+            names.push(parts[0].to_string());
+            results.push(res);
+        }
+
+        let mut all_genes: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+        for r in &results {
+            for g in r.counts.keys() {
+                if !panel_only || keep_set.contains(&g.to_ascii_uppercase()) {
+                    all_genes.insert(g.clone());
+                }
+            }
+        }
+
+        out.push_str("gene");
+        for n in &names {
+            out.push('\t');
+            out.push_str(n);
+        }
+        out.push('\n');
+
+        for g in all_genes {
+            out.push_str(&g);
+            for r in &results {
+                let cnt = r.counts.get(&g).copied().unwrap_or(0);
+                out.push('\t');
+                if out_scale == "raw-counts" {
+                    out.push_str(&cnt.to_string());
+                } else {
+                    let cpm = if r.total_umis > 0 {
+                        (cnt as f64 / r.total_umis as f64) * 1_000_000.0
+                    } else {
+                        0.0
+                    };
+                    let l2 = (cpm + 1.0).log2();
+                    out.push_str(&format!("{:.4}", l2));
+                }
+            }
+            out.push('\n');
+        }
+    } else if mode == "compartments" {
+        // Spec: genes.tsv|matrix.mtx
+        let parts: Vec<&str> = specs[0].split('|').collect();
+        if parts.len() != 2 {
+            eprintln!("error: compartments-mode spec must be 'genes.tsv|matrix.mtx', got '{}'", specs[0]);
+            return 1;
+        }
+        let res = match aggregate_mex_compartments(std::path::Path::new(parts[0]), std::path::Path::new(parts[1])) {
+            Ok(r) => r,
+            Err(e) => {
+                eprintln!("mex error: {}", e);
+                return 1;
+            }
+        };
+        out.push_str(&format!("# Total cells in matrix: {}\n", res.total_cells));
+        for &c in COMPARTMENTS {
+            out.push_str(&format!(
+                "# Compartment {}: cells={}, total_umis={}\n",
+                c, res.compartment_cells[c], res.compartment_umis[c]
+            ));
+        }
+
+        let mut all_genes: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+        for g in res.counts[COMPARTMENTS[0]].keys() {
+            if !panel_only || keep_set.contains(&g.to_ascii_uppercase()) {
+                all_genes.insert(g.clone());
+            }
+        }
+
+        out.push_str("gene");
+        for &c in COMPARTMENTS {
+            out.push('\t');
+            out.push_str(c);
+        }
+        out.push('\n');
+
+        for g in all_genes {
+            out.push_str(&g);
+            for &c in COMPARTMENTS {
+                let cnt = res.counts[c].get(&g).copied().unwrap_or(0);
+                let tot = res.compartment_umis[c];
+                out.push('\t');
+                if out_scale == "raw-counts" {
+                    out.push_str(&cnt.to_string());
+                } else {
+                    let cpm = if tot > 0 {
+                        (cnt as f64 / tot as f64) * 1_000_000.0
+                    } else {
+                        0.0
+                    };
+                    let l2 = (cpm + 1.0).log2();
+                    out.push_str(&format!("{:.4}", l2));
+                }
+            }
+            out.push('\n');
+        }
+    } else {
+        eprintln!("error: unsupported --mode '{}'; expected 'whole' or 'compartments'", mode);
+        return 1;
+    }
+
+    if let Some(parent) = std::path::Path::new(&out_file).parent() {
+        if !parent.as_os_str().is_empty() {
+            let _ = fs::create_dir_all(parent);
+        }
+    }
+    if let Err(e) = fs::write(&out_file, out) {
+        eprintln!("error writing '{}': {}", out_file, e);
+        return 1;
+    }
+    println!("wrote {}", out_file);
+    0
+}
+
 fn main() {
     let args: Vec<String> = env::args().skip(1).collect();
     let code = match args.first().map(String::as_str) {
@@ -1375,6 +1606,7 @@ fn main() {
         Some("spatial") => cmd_spatial(&args[1..]),
         Some("paracrine") => cmd_paracrine(&args[1..]),
         Some("gaps") => cmd_gaps(&args[1..]),
+        Some("mex-pseudobulk") => cmd_mex_pseudobulk(&args[1..]),
         Some("provenance") => cmd_provenance(),
         Some("-h") | Some("--help") | Some("help") => {
             print_usage();
