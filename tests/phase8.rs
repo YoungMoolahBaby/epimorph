@@ -246,7 +246,7 @@ fn cli_calibrated_patterning_and_maturation_work_end_to_end() {
     assert_eq!(p.status.code(), Some(0));
     let p_out = String::from_utf8_lossy(&p.stdout);
     assert!(p_out.contains("\"passed\": true"));
-    assert!(p_out.contains("\"citation\": \"GSE174712;GSE143888;GSE135985\""));
+    assert!(p_out.contains("\"citation\": \"GSE174712;GSE175498;GSE143888;GSE135985\""));
 
     let m = Command::new(BIN)
         .args([

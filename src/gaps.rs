@@ -168,7 +168,7 @@ pub const CROSS_SPECIES_LEDGER: &[GapEntry] = &[
         mus: CladeStatus::EmbryonicOrPediatricOnly,
         adult_human: CladeStatus::EmbryonicOrPediatricOnly,
         highest_evidence: Evidence::Mammal,
-        citations: "cohn2011;rinn2006;GSE174712",
+        citations: "cohn2011;rinn2006;GSE174712;GSE175498",
         verifiers: &["spatial:stage3_geometry", "paracrine:epithelium_shh_ptch1", "calibrated:patterning", "regulon:shh_gli1_patterning"],
         goodhart_risk: "Uniform ectopic overexpression (flat unpatterned blob) or wrong-organ digit blastema lacking SHH",
         falsifiable_milestone: "Reconstruct epithelial SHH->PTCH1/GLI1 distance decay (rho <= -0.55) and HOXA13 Moran's I >= 0.45 in human organoids",

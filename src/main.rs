@@ -1792,7 +1792,10 @@ fn cmd_calibrated_wound(args: &[String]) -> i32 {
         match args[i].as_str() {
             "--species" => {
                 i += 1;
-                if i >= args.len() { return 1; }
+                if i >= args.len() {
+                    eprintln!("error: --species requires 'human' or 'mouse'");
+                    return 1;
+                }
                 species_str = args[i].clone();
             }
             "--format" => {
@@ -1867,7 +1870,10 @@ fn cmd_calibrated_termination(args: &[String]) -> i32 {
         match args[i].as_str() {
             "--species" => {
                 i += 1;
-                if i >= args.len() { return 1; }
+                if i >= args.len() {
+                    eprintln!("error: --species requires 'human' or 'mouse'");
+                    return 1;
+                }
                 species_str = args[i].clone();
             }
             "--format" => {
@@ -1943,12 +1949,18 @@ fn cmd_calibrated_patterning(args: &[String]) -> i32 {
         match args[i].as_str() {
             "--species" => {
                 i += 1;
-                if i >= args.len() { return 1; }
+                if i >= args.len() {
+                    eprintln!("error: --species requires 'human' or 'mouse'");
+                    return 1;
+                }
                 species_str = args[i].clone();
             }
             "--age" => {
                 i += 1;
-                if i >= args.len() { return 1; }
+                if i >= args.len() {
+                    eprintln!("error: --age requires 'adult' or 'embryonic'");
+                    return 1;
+                }
                 age_str = args[i].clone();
             }
             "--format" => {
@@ -2026,17 +2038,26 @@ fn cmd_calibrated_maturation(args: &[String]) -> i32 {
         match args[i].as_str() {
             "--axis" => {
                 i += 1;
-                if i >= args.len() { return 1; }
+                if i >= args.len() {
+                    eprintln!("error: --axis requires 'androgen' or 'estrogen'");
+                    return 1;
+                }
                 axis_str = Some(args[i].clone());
             }
             "--species" => {
                 i += 1;
-                if i >= args.len() { return 1; }
+                if i >= args.len() {
+                    eprintln!("error: --species requires 'human' or 'mouse'");
+                    return 1;
+                }
                 species_str = args[i].clone();
             }
             "--age" => {
                 i += 1;
-                if i >= args.len() { return 1; }
+                if i >= args.len() {
+                    eprintln!("error: --age requires 'adult' or 'embryonic'");
+                    return 1;
+                }
                 age_str = args[i].clone();
             }
             "--format" => {

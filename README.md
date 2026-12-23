@@ -38,13 +38,15 @@ with the regenerating vertebrate limb.
 - [docs/calibration-gse143888.md](file:///C:/dev/epimorph/docs/calibration-gse143888.md),
   [docs/calibration-cross-geo.md](file:///C:/dev/epimorph/docs/calibration-cross-geo.md),
   [docs/calibration-phase7.md](file:///C:/dev/epimorph/docs/calibration-phase7.md),
-  [docs/degas-phase7_5.md](file:///C:/dev/epimorph/docs/degas-phase7_5.md), &
-  [docs/calibration-phase8.md](file:///C:/dev/epimorph/docs/calibration-phase8.md) — Empirical calibration across
-  **5 independent real NCBI GEO datasets** (**133,270+ single cells + 53 bulk RNA-seq samples**): `GSE143888`
-  (40,190 mouse digit-tip cells), `GSE135985` (11,313 cells including matched P2 scar & `56dpa` termination),
-  `GSE174712` (81,767 mouse embryonic male & female genital tubercle cells across `E14.5–E18.5`), `GSE99671`
-  (36 human osteosarcoma tumors & paired normal bone: `0/18` false positives across Stages 1, 2, 3, 5, and 6),
-  and `GSE224879` (17 *Acomys* scarless ear regeneration replicates).
+  [docs/degas-phase7_5.md](file:///C:/dev/epimorph/docs/degas-phase7_5.md),
+  [docs/calibration-phase8.md](file:///C:/dev/epimorph/docs/calibration-phase8.md), &
+  [docs/degas-phase8_5.md](file:///C:/dev/epimorph/docs/degas-phase8_5.md) — Empirical calibration across
+  **6 independent real NCBI GEO datasets** (**172,311+ classified single cells + 53 bulk RNA-seq samples**):
+  `GSE143888` (40,190 mouse digit-tip cells), `GSE135985` (11,313 cells including matched P2 scar & `56dpa`
+  termination), `GSE174712` (81,767 mouse embryonic male & female genital tubercle cells across `E14.5–E18.5`),
+  `GSE175498` (39,041 independent Martin Cohn lab E14.5 genital tubercle cells), `GSE99671` (36 human
+  osteosarcoma tumors & paired normal bone: `0/18` false positives across Stages 1, 2, 3, 5, and 6), and
+  `GSE224879` (17 *Acomys* scarless ear regeneration replicates).
 - [docs/roadmap.md](file:///C:/dev/epimorph/docs/roadmap.md) — Phased build plan and specifications (Phases 0–8,
   all implemented, degassed, and Goodhart-gated).
 
@@ -101,8 +103,8 @@ A dependency-free Rust crate:
 - [src/main.rs](file:///C:/dev/epimorph/src/main.rs) — CLI (`simulate`, `sweep`, `audit`, `calibrated-wound`,
   `calibrated-blastema`, `calibrated-patterning`, `calibrated-maturation`, `calibrated-termination`, `spatial`,
   `paracrine`, `gaps`, `mex-pseudobulk`, `provenance`).
-- [tests/program.rs](file:///C:/dev/epimorph/tests/program.rs) & `tests/phase1..8.rs` — 87 integration,
-  bioinformatics, spatial, paracrine, envelope-sweep, gap-ledger, 5-dataset real-GEO, CLI, and red-team Goodhart
+- [tests/program.rs](file:///C:/dev/epimorph/tests/program.rs) & `tests/phase1..8_5.rs` — 90 integration,
+  bioinformatics, spatial, paracrine, envelope-sweep, gap-ledger, 6-dataset real-GEO, CLI, and red-team Goodhart
   tests.
 
 ```bash
