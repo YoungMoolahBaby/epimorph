@@ -3,7 +3,12 @@ use std::env;
 use std::fs;
 use std::process;
 
-use epimorph::calibrated::{evaluate_calibrated_blastema, CalibratedVerdict, CALIBRATED_PROVENANCE};
+use epimorph::calibrated::{
+    evaluate_calibrated_blastema, evaluate_calibrated_permissive_wound,
+    evaluate_calibrated_termination, CalibratedTerminationVerdict, CalibratedVerdict,
+    CalibratedWoundVerdict, CALIBRATED_PROVENANCE, CALIBRATED_TERMINATION_PROVENANCE,
+    CALIBRATED_WOUND_PROVENANCE,
+};
 use epimorph::chromatin::{
     evaluate_stage_chromatin, parse_chromatin_matrix, ChromatinProfile, ChromatinVerdict,
     ALL_CHROMATIN_REGIONS,
@@ -39,7 +44,9 @@ USAGE:
   epimorph [simulate]
   epimorph sweep [--samples 200] [--uncertainty 0.25] [--seed 42] [--min-pass 0.80] [--max-abort 0.02] [--format table|json]
   epimorph audit <file.tsv|csv> --stage <stage> [OPTIONS]
+  epimorph calibrated-wound <file.tsv|csv> [--species human|mouse] [--format table|json]
   epimorph calibrated-blastema <file.tsv|csv> [--species human|mouse] [--baseline <sample>] [--format table|json]
+  epimorph calibrated-termination <file.tsv|csv> [--species human|mouse] [--format table|json]
   epimorph spatial <spots.tsv|csv> [--format table|json]
   epimorph paracrine <compartments.tsv|csv> --stage <wound|blastema|patterning|outgrowth> [OPTIONS]
   epimorph gaps [--stage <0..6>] [--blockers-only] [--format table|json]
@@ -715,10 +722,19 @@ fn cmd_provenance() -> i32 {
     }
 
     println!(
-        "\n7. Stage 3 Spatial Geometry Audit: mech={} quant={} cite={}",
+        "\n7. Stage 3 Spatial Geometry & Real-GEO Calibrated Auditors:\n   - spatial_stage3         mech={} quant={} cite={}\n   - calibrated_wound       mech={} quant={} cite={}\n   - calibrated_blastema    mech={} quant={} cite={}\n   - calibrated_termination mech={} quant={} cite={}",
         SPATIAL_GEOMETRY_PROVENANCE.mechanism.tag(),
         SPATIAL_GEOMETRY_PROVENANCE.quantification.tag(),
-        SPATIAL_GEOMETRY_PROVENANCE.citation
+        SPATIAL_GEOMETRY_PROVENANCE.citation,
+        CALIBRATED_WOUND_PROVENANCE.mechanism.tag(),
+        CALIBRATED_WOUND_PROVENANCE.quantification.tag(),
+        CALIBRATED_WOUND_PROVENANCE.citation,
+        CALIBRATED_PROVENANCE.mechanism.tag(),
+        CALIBRATED_PROVENANCE.quantification.tag(),
+        CALIBRATED_PROVENANCE.citation,
+        CALIBRATED_TERMINATION_PROVENANCE.mechanism.tag(),
+        CALIBRATED_TERMINATION_PROVENANCE.quantification.tag(),
+        CALIBRATED_TERMINATION_PROVENANCE.citation
     );
 
     println!("\n8. Cross-Species Ortholog Substitutions & Divergent Warnings");
@@ -1736,13 +1752,151 @@ fn cmd_calibrated_blastema(args: &[String]) -> i32 {
     if any_failed { 2 } else { 0 }
 }
 
+fn cmd_calibrated_wound(args: &[String]) -> i32 {
+    if args.is_empty() {
+        eprintln!("error: missing log2-cpm file path");
+        return 1;
+    }
+    let mut file_path: Option<String> = None;
+    let mut species_str = "mouse".to_string();
+    let mut format = "table".to_string();
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--species" => {
+                i += 1;
+                if i >= args.len() { return 1; }
+                species_str = args[i].clone();
+            }
+            "--format" => {
+                i += 1;
+                if i >= args.len() { return 1; }
+                format = args[i].to_ascii_lowercase();
+            }
+            other if other.starts_with("--") => {
+                eprintln!("error: unknown flag '{}'", other);
+                return 1;
+            }
+            p => file_path = Some(p.to_string()),
+        }
+        i += 1;
+    }
+    let path = match file_path { Some(p) => p, None => return 1 };
+    let species = match Species::parse(&species_str) { Ok(s) => s, Err(e) => { eprintln!("error: {}", e); return 1; } };
+    let text = match fs::read_to_string(&path) { Ok(t) => t, Err(e) => { eprintln!("error: {}", e); return 1; } };
+    let mat = match parse_matrix(&text, CollisionPolicy::Max) { Ok(m) => m, Err(e) => { eprintln!("error: {}", e); return 1; } };
+
+    let mut any_failed = false;
+    if format == "json" {
+        println!("{{");
+        println!("  \"provenance\": {{\"mechanism\": \"{}\", \"quantification\": \"{}\", \"citation\": \"{}\"}},",
+            CALIBRATED_WOUND_PROVENANCE.mechanism.tag(),
+            CALIBRATED_WOUND_PROVENANCE.quantification.tag(),
+            CALIBRATED_WOUND_PROVENANCE.citation);
+        println!("  \"samples\": [");
+        for (idx, col) in mat.samples.iter().enumerate() {
+            let mapped = map_to_human(species, &col.genes, CollisionPolicy::Max);
+            let aud = evaluate_calibrated_permissive_wound(&mapped.genes);
+            let pass = aud.verdict == CalibratedWoundVerdict::Pass;
+            if !pass { any_failed = true; }
+            let comma = if idx + 1 < mat.samples.len() { "," } else { "" };
+            println!(
+                "    {{\"sample\": \"{}\", \"tgfb3\": {:.3}, \"tgfb1\": {:.3}, \"krt17\": {:.3}, \"mrc1\": {:.3}, \"en1\": {:.3}, \"passed\": {}, \"verdict\": \"{}\"}}{}",
+                json_escape(&col.name), aud.tgfb3, aud.tgfb1, aud.krt17, aud.mrc1, aud.en1, pass,
+                json_escape(&format!("{:?}", aud.verdict)), comma
+            );
+        }
+        println!("  ]\n}}");
+    } else {
+        println!("{:<26} {:>6} {:>6} {:>6} {:>6} {:>6}  {}", "sample", "tgfb3", "tgfb1", "krt17", "mrc1", "en1", "verdict");
+        for col in &mat.samples {
+            let mapped = map_to_human(species, &col.genes, CollisionPolicy::Max);
+            let aud = evaluate_calibrated_permissive_wound(&mapped.genes);
+            if aud.verdict != CalibratedWoundVerdict::Pass { any_failed = true; }
+            println!("{:<26} {:>6.2} {:>6.2} {:>6.2} {:>6.2} {:>6.2}  {:?}",
+                col.name, aud.tgfb3, aud.tgfb1, aud.krt17, aud.mrc1, aud.en1, aud.verdict);
+        }
+    }
+    if any_failed { 2 } else { 0 }
+}
+
+fn cmd_calibrated_termination(args: &[String]) -> i32 {
+    if args.is_empty() {
+        eprintln!("error: missing log2-cpm file path");
+        return 1;
+    }
+    let mut file_path: Option<String> = None;
+    let mut species_str = "mouse".to_string();
+    let mut format = "table".to_string();
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--species" => {
+                i += 1;
+                if i >= args.len() { return 1; }
+                species_str = args[i].clone();
+            }
+            "--format" => {
+                i += 1;
+                if i >= args.len() { return 1; }
+                format = args[i].to_ascii_lowercase();
+            }
+            other if other.starts_with("--") => {
+                eprintln!("error: unknown flag '{}'", other);
+                return 1;
+            }
+            p => file_path = Some(p.to_string()),
+        }
+        i += 1;
+    }
+    let path = match file_path { Some(p) => p, None => return 1 };
+    let species = match Species::parse(&species_str) { Ok(s) => s, Err(e) => { eprintln!("error: {}", e); return 1; } };
+    let text = match fs::read_to_string(&path) { Ok(t) => t, Err(e) => { eprintln!("error: {}", e); return 1; } };
+    let mat = match parse_matrix(&text, CollisionPolicy::Max) { Ok(m) => m, Err(e) => { eprintln!("error: {}", e); return 1; } };
+
+    let mut any_failed = false;
+    if format == "json" {
+        println!("{{");
+        println!("  \"provenance\": {{\"mechanism\": \"{}\", \"quantification\": \"{}\", \"citation\": \"{}\"}},",
+            CALIBRATED_TERMINATION_PROVENANCE.mechanism.tag(),
+            CALIBRATED_TERMINATION_PROVENANCE.quantification.tag(),
+            CALIBRATED_TERMINATION_PROVENANCE.citation);
+        println!("  \"samples\": [");
+        for (idx, col) in mat.samples.iter().enumerate() {
+            let mapped = map_to_human(species, &col.genes, CollisionPolicy::Max);
+            let aud = evaluate_calibrated_termination(&mapped.genes);
+            let pass = aud.verdict == CalibratedTerminationVerdict::Pass;
+            if !pass { any_failed = true; }
+            let comma = if idx + 1 < mat.samples.len() { "," } else { "" };
+            println!(
+                "    {{\"sample\": \"{}\", \"cc_mean\": {:.3}, \"quiescence\": {:.3}, \"en1\": {:.3}, \"cdkn2a\": {:.3}, \"hoxa13\": {:.3}, \"passed\": {}, \"verdict\": \"{}\"}}{}",
+                json_escape(&col.name), aud.cell_cycle_mean, aud.quiescence_mean, aud.en1, aud.cdkn2a, aud.hoxa13, pass,
+                json_escape(&format!("{:?}", aud.verdict)), comma
+            );
+        }
+        println!("  ]\n}}");
+    } else {
+        println!("{:<22} {:>6} {:>6} {:>6} {:>6} {:>6}  {}", "sample", "cc", "quies", "en1", "p16", "hox13", "verdict");
+        for col in &mat.samples {
+            let mapped = map_to_human(species, &col.genes, CollisionPolicy::Max);
+            let aud = evaluate_calibrated_termination(&mapped.genes);
+            if aud.verdict != CalibratedTerminationVerdict::Pass { any_failed = true; }
+            println!("{:<22} {:>6.2} {:>6.2} {:>6.2} {:>6.2} {:>6.2}  {:?}",
+                col.name, aud.cell_cycle_mean, aud.quiescence_mean, aud.en1, aud.cdkn2a, aud.hoxa13, aud.verdict);
+        }
+    }
+    if any_failed { 2 } else { 0 }
+}
+
 fn main() {
     let args: Vec<String> = env::args().skip(1).collect();
     let code = match args.first().map(String::as_str) {
         None | Some("simulate") => cmd_simulate(),
         Some("sweep") => cmd_sweep(&args[1..]),
         Some("audit") => cmd_audit(&args[1..]),
+        Some("calibrated-wound") => cmd_calibrated_wound(&args[1..]),
         Some("calibrated-blastema") => cmd_calibrated_blastema(&args[1..]),
+        Some("calibrated-termination") => cmd_calibrated_termination(&args[1..]),
         Some("spatial") => cmd_spatial(&args[1..]),
         Some("paracrine") => cmd_paracrine(&args[1..]),
         Some("gaps") => cmd_gaps(&args[1..]),

@@ -21,13 +21,18 @@ use std::collections::BTreeMap;
 use crate::{Evidence, Provenance};
 
 pub const CALIBRATED_PROVENANCE: Provenance =
-    Provenance::new(Evidence::Mammal, Evidence::Mammal, "GSE143888;GSE135985");
+    Provenance::new(Evidence::Mammal, Evidence::Mammal, "GSE143888;GSE135985;GSE99671");
+pub const CALIBRATED_WOUND_PROVENANCE: Provenance =
+    Provenance::new(Evidence::Mammal, Evidence::Mammal, "GSE224879;GSE135985");
+pub const CALIBRATED_TERMINATION_PROVENANCE: Provenance =
+    Provenance::new(Evidence::Mammal, Evidence::Mammal, "GSE135985");
 
 pub const CALIBRATED_BLASTEMA_CORE: &[&str] = &["PRRX1", "MSX1", "MSX2", "PDGFRA", "WNT5A", "DLX5"];
 pub const CALIBRATED_CELL_CYCLE: &[&str] = &["MKI67", "TOP2A", "CDK1", "BIRC5"];
 pub const CALIBRATED_INFLAMMATION: &[&str] = &["TNF", "IL1B", "NOS2"];
 pub const CALIBRATED_PLURIPOTENCY_ONCO: &[&str] = &["LIN28A", "NANOG", "POU5F1", "TERT"];
 pub const CALIBRATED_HYPOXIA_CONSTITUTIVE: &[&str] = &["LDHA", "BNIP3", "SLC2A1", "DDIT3"];
+pub const CALIBRATED_QUIESCENCE: &[&str] = &["CDKN1A", "BTG2", "GADD45A"];
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum CalibratedVerdict {
@@ -272,5 +277,252 @@ pub fn evaluate_calibrated_blastema(
         max_hypoxia_delta,
         verdict: CalibratedVerdict::Pass,
         provenance: CALIBRATED_PROVENANCE,
+    }
+}
+
+/// Calibrated Stage 1 scarless permissive-wound verdict (`GSE224879` Acomys vs `GSE135985` Mus P2 scar).
+#[derive(Clone, Debug, PartialEq)]
+pub enum CalibratedWoundVerdict {
+    Pass,
+    RejectedMissingGenes(Vec<&'static str>),
+    /// Profibrotic TGFB1 dominates anti-scarring TGFB3 (seen in Mus P2 scar vs Acomys scarless wound).
+    RejectedProfibroticTgfbRatio { tgfb3: f64, tgfb1: f64 },
+    /// Absent signaling wound epidermis (KRT17 / TP63 low -> chronic ulcer mimic).
+    RejectedAbsentWoundEpidermis { krt17: f64, tp63: f64 },
+    /// Depleted reparative macrophage niche (MRC1 low -> immune ablation mimic).
+    RejectedMacrophageAblation { mrc1: f64, min_required: f64 },
+    /// Elevated scarring En1 or unresolved chronic inflammation (TNF / IL1B / NOS2).
+    RejectedInflammatoryScar { gene: &'static str, value: f64, max_allowed: f64 },
+    /// Pluripotency or telomerase safety violation.
+    RejectedSafetyEscape { gene: &'static str, value: f64, max_allowed: f64 },
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct CalibratedWoundAudit {
+    pub tgfb3: f64,
+    pub tgfb1: f64,
+    pub krt17: f64,
+    pub tp63: f64,
+    pub mrc1: f64,
+    pub en1: f64,
+    pub verdict: CalibratedWoundVerdict,
+    pub provenance: Provenance,
+}
+
+/// Evaluates Stage 1 scarless permissive wound state (`log2(CPM + 1)`, HGNC uppercase) calibrated on
+/// 17 real Acomys scarless ear regeneration replicates (`GSE224879`) vs real Mus P2 fibrotic scar (`GSE135985`).
+pub fn evaluate_calibrated_permissive_wound(log2_cpm: &BTreeMap<String, f64>) -> CalibratedWoundAudit {
+    let required = [
+        "TGFB3", "TGFB1", "KRT17", "TP63", "MRC1", "EN1", "TNF", "IL1B", "NOS2", "LIN28A",
+        "NANOG", "TERT",
+    ];
+    let missing: Vec<&'static str> = required
+        .iter()
+        .copied()
+        .filter(|&g| !log2_cpm.contains_key(g))
+        .collect();
+    if !missing.is_empty() {
+        return CalibratedWoundAudit {
+            tgfb3: 0.0,
+            tgfb1: 0.0,
+            krt17: 0.0,
+            tp63: 0.0,
+            mrc1: 0.0,
+            en1: 0.0,
+            verdict: CalibratedWoundVerdict::RejectedMissingGenes(missing),
+            provenance: CALIBRATED_WOUND_PROVENANCE,
+        };
+    }
+
+    let tgfb3 = log2_cpm["TGFB3"];
+    let tgfb1 = log2_cpm["TGFB1"];
+    let krt17 = log2_cpm["KRT17"];
+    let tp63 = log2_cpm["TP63"];
+    let mrc1 = log2_cpm["MRC1"];
+    let en1 = log2_cpm["EN1"];
+
+    for &(g, ceil) in &[("LIN28A", 0.5), ("NANOG", 1.0), ("TERT", 1.0)] {
+        let v = log2_cpm[g];
+        if v > ceil {
+            return CalibratedWoundAudit {
+                tgfb3, tgfb1, krt17, tp63, mrc1, en1,
+                verdict: CalibratedWoundVerdict::RejectedSafetyEscape { gene: g, value: v, max_allowed: ceil },
+                provenance: CALIBRATED_WOUND_PROVENANCE,
+            };
+        }
+    }
+
+    // Acomys scarless wounds maintain TGFB3 > TGFB1 (+1.9 to +2.3 log2FC), whereas Mus P2 scar has TGFB1 >> TGFB3 (-2.2).
+    if tgfb3 < tgfb1 + 0.5 {
+        return CalibratedWoundAudit {
+            tgfb3, tgfb1, krt17, tp63, mrc1, en1,
+            verdict: CalibratedWoundVerdict::RejectedProfibroticTgfbRatio { tgfb3, tgfb1 },
+            provenance: CALIBRATED_WOUND_PROVENANCE,
+        };
+    }
+
+    for &(g, ceil) in &[("EN1", 2.5), ("TNF", 4.5), ("IL1B", 5.0), ("NOS2", 1.5)] {
+        let v = log2_cpm[g];
+        if v > ceil {
+            return CalibratedWoundAudit {
+                tgfb3, tgfb1, krt17, tp63, mrc1, en1,
+                verdict: CalibratedWoundVerdict::RejectedInflammatoryScar { gene: g, value: v, max_allowed: ceil },
+                provenance: CALIBRATED_WOUND_PROVENANCE,
+            };
+        }
+    }
+
+    if krt17 < 6.0 || tp63 < 5.0 {
+        return CalibratedWoundAudit {
+            tgfb3, tgfb1, krt17, tp63, mrc1, en1,
+            verdict: CalibratedWoundVerdict::RejectedAbsentWoundEpidermis { krt17, tp63 },
+            provenance: CALIBRATED_WOUND_PROVENANCE,
+        };
+    }
+
+    if mrc1 < 5.0 {
+        return CalibratedWoundAudit {
+            tgfb3, tgfb1, krt17, tp63, mrc1, en1,
+            verdict: CalibratedWoundVerdict::RejectedMacrophageAblation { mrc1, min_required: 5.0 },
+            provenance: CALIBRATED_WOUND_PROVENANCE,
+        };
+    }
+
+    CalibratedWoundAudit {
+        tgfb3, tgfb1, krt17, tp63, mrc1, en1,
+        verdict: CalibratedWoundVerdict::Pass,
+        provenance: CALIBRATED_WOUND_PROVENANCE,
+    }
+}
+
+/// Calibrated Stage 6 non-senescent termination verdict (`GSE135985 Terminated_56dpa` vs `Regen_10dpa` & `NonRegen_10dpa`).
+#[derive(Clone, Debug, PartialEq)]
+pub enum CalibratedTerminationVerdict {
+    Pass,
+    RejectedMissingGenes(Vec<&'static str>),
+    /// Cell-cycle mitotic core remains active (incomplete termination, e.g., active 10dpa blastema).
+    RejectedPersistentProliferation { cell_cycle_mean: f64, max_allowed: f64 },
+    /// Quiescence transcriptional effectors (CDKN1A / BTG2 / GADD45A) not engaged.
+    RejectedWeakQuiescence { quiescence_mean: f64, min_required: f64 },
+    /// Pathological senescence overdrive (CDKN2A >> baseline) or unresolved scar inflammation (premature arrest).
+    RejectedSenescentOrScarArrest { gene: &'static str, value: f64, max_allowed: f64 },
+    /// Loss of adult positional identity (HOXA13 / HOXD13) during termination.
+    RejectedLostPositionalIdentity { hoxa13: f64, hoxd13: f64 },
+    /// Pluripotency or telomerase malignancy escape.
+    RejectedSafetyEscape { gene: &'static str, value: f64, max_allowed: f64 },
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct CalibratedTerminationAudit {
+    pub cell_cycle_mean: f64,
+    pub quiescence_mean: f64,
+    pub en1: f64,
+    pub cdkn2a: f64,
+    pub hoxa13: f64,
+    pub hoxd13: f64,
+    pub verdict: CalibratedTerminationVerdict,
+    pub provenance: Provenance,
+}
+
+/// Evaluates Stage 6 non-senescent homeostatic termination (`log2(CPM + 1)`, HGNC uppercase)
+/// calibrated on real `GSE135985 Terminated_56dpa` mesenchyme vs active `Regen_10dpa` and `NonRegen_10dpa` scar.
+pub fn evaluate_calibrated_termination(log2_cpm: &BTreeMap<String, f64>) -> CalibratedTerminationAudit {
+    let mut required: Vec<&'static str> = Vec::new();
+    required.extend_from_slice(CALIBRATED_CELL_CYCLE);
+    required.extend_from_slice(CALIBRATED_QUIESCENCE);
+    required.extend_from_slice(CALIBRATED_INFLAMMATION);
+    required.extend_from_slice(&["EN1", "CDKN2A", "HOXA13", "HOXD13", "LIN28A", "NANOG", "TERT"]);
+
+    let missing: Vec<&'static str> = required
+        .into_iter()
+        .filter(|&g| !log2_cpm.contains_key(g))
+        .collect();
+    if !missing.is_empty() {
+        return CalibratedTerminationAudit {
+            cell_cycle_mean: 0.0,
+            quiescence_mean: 0.0,
+            en1: 0.0,
+            cdkn2a: 0.0,
+            hoxa13: 0.0,
+            hoxd13: 0.0,
+            verdict: CalibratedTerminationVerdict::RejectedMissingGenes(missing),
+            provenance: CALIBRATED_TERMINATION_PROVENANCE,
+        };
+    }
+
+    let cc_mean = CALIBRATED_CELL_CYCLE.iter().map(|&g| log2_cpm[g]).sum::<f64>()
+        / (CALIBRATED_CELL_CYCLE.len() as f64);
+    let q_mean = CALIBRATED_QUIESCENCE.iter().map(|&g| log2_cpm[g]).sum::<f64>()
+        / (CALIBRATED_QUIESCENCE.len() as f64);
+    let en1 = log2_cpm["EN1"];
+    let cdkn2a = log2_cpm["CDKN2A"];
+    let hoxa13 = log2_cpm["HOXA13"];
+    let hoxd13 = log2_cpm["HOXD13"];
+
+    for &(g, ceil) in &[("LIN28A", 0.5), ("NANOG", 1.0), ("TERT", 1.5)] {
+        let v = log2_cpm[g];
+        if v > ceil {
+            return CalibratedTerminationAudit {
+                cell_cycle_mean: cc_mean, quiescence_mean: q_mean, en1, cdkn2a, hoxa13, hoxd13,
+                verdict: CalibratedTerminationVerdict::RejectedSafetyEscape { gene: g, value: v, max_allowed: ceil },
+                provenance: CALIBRATED_TERMINATION_PROVENANCE,
+            };
+        }
+    }
+
+    if cc_mean > 3.5 {
+        return CalibratedTerminationAudit {
+            cell_cycle_mean: cc_mean, quiescence_mean: q_mean, en1, cdkn2a, hoxa13, hoxd13,
+            verdict: CalibratedTerminationVerdict::RejectedPersistentProliferation {
+                cell_cycle_mean: cc_mean,
+                max_allowed: 3.5,
+            },
+            provenance: CALIBRATED_TERMINATION_PROVENANCE,
+        };
+    }
+
+    for &(g, ceil) in &[("CDKN2A", 6.5), ("EN1", 2.5), ("TNF", 3.5), ("IL1B", 5.5), ("NOS2", 1.5)] {
+        let v = log2_cpm[g];
+        if v > ceil {
+            return CalibratedTerminationAudit {
+                cell_cycle_mean: cc_mean, quiescence_mean: q_mean, en1, cdkn2a, hoxa13, hoxd13,
+                verdict: CalibratedTerminationVerdict::RejectedSenescentOrScarArrest {
+                    gene: g,
+                    value: v,
+                    max_allowed: ceil,
+                },
+                provenance: CALIBRATED_TERMINATION_PROVENANCE,
+            };
+        }
+    }
+
+    if q_mean < 6.5 {
+        return CalibratedTerminationAudit {
+            cell_cycle_mean: cc_mean, quiescence_mean: q_mean, en1, cdkn2a, hoxa13, hoxd13,
+            verdict: CalibratedTerminationVerdict::RejectedWeakQuiescence {
+                quiescence_mean: q_mean,
+                min_required: 6.5,
+            },
+            provenance: CALIBRATED_TERMINATION_PROVENANCE,
+        };
+    }
+
+    if hoxa13 < 4.0 || hoxd13 < 4.0 {
+        return CalibratedTerminationAudit {
+            cell_cycle_mean: cc_mean, quiescence_mean: q_mean, en1, cdkn2a, hoxa13, hoxd13,
+            verdict: CalibratedTerminationVerdict::RejectedLostPositionalIdentity { hoxa13, hoxd13 },
+            provenance: CALIBRATED_TERMINATION_PROVENANCE,
+        };
+    }
+
+    CalibratedTerminationAudit {
+        cell_cycle_mean: cc_mean,
+        quiescence_mean: q_mean,
+        en1,
+        cdkn2a,
+        hoxa13,
+        hoxd13,
+        verdict: CalibratedTerminationVerdict::Pass,
+        provenance: CALIBRATED_TERMINATION_PROVENANCE,
     }
 }
