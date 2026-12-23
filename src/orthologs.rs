@@ -95,6 +95,9 @@ pub const MOUSE_ORTHOLOGS: &[OrthologRelation] = &[
     OrthologRelation::OneToOne { mouse: "Snai1", human: "SNAI1" },
     OrthologRelation::OneToOne { mouse: "Twist1", human: "TWIST1" },
     OrthologRelation::OneToOne { mouse: "Ccnd1", human: "CCND1" },
+    OrthologRelation::OneToOne { mouse: "Mdm2", human: "MDM2" },
+    OrthologRelation::OneToOne { mouse: "Cdk4", human: "CDK4" },
+    OrthologRelation::OneToOne { mouse: "Tert", human: "TERT" },
     // Stage 3: patterning + divergent FGF8 warning
     OrthologRelation::OneToOne { mouse: "Shh", human: "SHH" },
     OrthologRelation::OneToOne { mouse: "Ptch1", human: "PTCH1" },

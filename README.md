@@ -35,9 +35,11 @@ with the regenerating vertebrate limb.
   bottlenecks.
 - [docs/cross-species.md](file:///C:/dev/epimorph/docs/cross-species.md) — Comparative regenerative gap ledger
   across Axolotl → *Acomys* → *Mus* → Adult Human with falsifiable milestones.
-- [docs/calibration-gse143888.md](file:///C:/dev/epimorph/docs/calibration-gse143888.md) — Empirical calibration
-  report from real NCBI GEO `GSE143888` (40,190 single cells, 302.7M UMIs across `UA`, `11dpa`, `12dpa`, `14dpa`,
-  `17dpa`) documenting validated paracrine/blastema biology and 5 real-data prior corrections.
+- [docs/calibration-gse143888.md](file:///C:/dev/epimorph/docs/calibration-gse143888.md) &
+  [docs/calibration-cross-geo.md](file:///C:/dev/epimorph/docs/calibration-cross-geo.md) — Empirical calibration
+  across **51,503 real single cells** from two independent NCBI GEO *Developmental Cell* atlases (`GSE143888`
+  Johnson 2020 + `GSE135985` Storer 2020, including matched non-regenerating P2 fibrotic scar and 56dpa
+  terminated controls).
 - [docs/roadmap.md](file:///C:/dev/epimorph/docs/roadmap.md) — Phased build plan and specifications (Phases 0–6,
   all implemented and Goodhart-gated).
 
@@ -87,10 +89,13 @@ A dependency-free Rust crate:
   and R-quoted CSV safe, case-insensitive duplicate-gene collision aggregation + warnings).
 - [src/mex.rs](file:///C:/dev/epimorph/src/mex.rs) — Zero-dependency streaming 10x Cell Ranger MEX (`genes.tsv` +
   `matrix.mtx`) whole-tissue and orthogonal marker-stratified compartment pseudobulk aggregator.
-- [src/main.rs](file:///C:/dev/epimorph/src/main.rs) — CLI (`simulate`, `sweep`, `audit`, `spatial`, `paracrine`, `gaps`, `mex-pseudobulk`, `provenance`).
-- [tests/program.rs](file:///C:/dev/epimorph/tests/program.rs) & `tests/phase1..6.rs` — 70 integration,
-  bioinformatics, spatial, paracrine, envelope-sweep, gap-ledger, real-GEO `GSE143888`, CLI, and red-team
-  Goodhart tests.
+- [src/calibrated.rs](file:///C:/dev/epimorph/src/calibrated.rs) — Cross-GEO empirically calibrated (`[mammal]`,
+  `GSE143888;GSE135985`) mesenchymal blastema auditor separating real blastema from real P2 fibrotic scars,
+  non-mesenchymal compartments, `TERT`+/sarcoma mimics, `NANOG`+ teratomas, and acute hypoxia deltas.
+- [src/main.rs](file:///C:/dev/epimorph/src/main.rs) — CLI (`simulate`, `sweep`, `audit`, `calibrated-blastema`, `spatial`, `paracrine`, `gaps`, `mex-pseudobulk`, `provenance`).
+- [tests/program.rs](file:///C:/dev/epimorph/tests/program.rs) & `tests/phase1..6_5.rs` — 74 integration,
+  bioinformatics, spatial, paracrine, envelope-sweep, gap-ledger, cross-GEO (`GSE143888` + `GSE135985`), CLI,
+  and red-team Goodhart tests.
 
 ```bash
 cargo run -- simulate

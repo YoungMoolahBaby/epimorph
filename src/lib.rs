@@ -7,6 +7,7 @@
 //! provenance (`mechanism` vs. `quantification`, requirement `R9`) so hypothesized rates never hide behind
 //! qualitative mechanism citations.
 
+pub mod calibrated;
 pub mod chromatin;
 pub mod gaps;
 pub mod matrix;

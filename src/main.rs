@@ -3,6 +3,7 @@ use std::env;
 use std::fs;
 use std::process;
 
+use epimorph::calibrated::{evaluate_calibrated_blastema, CalibratedVerdict, CALIBRATED_PROVENANCE};
 use epimorph::chromatin::{
     evaluate_stage_chromatin, parse_chromatin_matrix, ChromatinProfile, ChromatinVerdict,
     ALL_CHROMATIN_REGIONS,
@@ -38,6 +39,7 @@ USAGE:
   epimorph [simulate]
   epimorph sweep [--samples 200] [--uncertainty 0.25] [--seed 42] [--min-pass 0.80] [--max-abort 0.02] [--format table|json]
   epimorph audit <file.tsv|csv> --stage <stage> [OPTIONS]
+  epimorph calibrated-blastema <file.tsv|csv> [--species human|mouse] [--baseline <sample>] [--format table|json]
   epimorph spatial <spots.tsv|csv> [--format table|json]
   epimorph paracrine <compartments.tsv|csv> --stage <wound|blastema|patterning|outgrowth> [OPTIONS]
   epimorph gaps [--stage <0..6>] [--blockers-only] [--format table|json]
@@ -1597,12 +1599,150 @@ fn cmd_mex_pseudobulk(args: &[String]) -> i32 {
     0
 }
 
+fn cmd_calibrated_blastema(args: &[String]) -> i32 {
+    if args.is_empty() {
+        eprintln!("error: missing log2-cpm file path");
+        print_usage();
+        return 1;
+    }
+    let mut file_path: Option<String> = None;
+    let mut species_str = "mouse".to_string();
+    let mut baseline_name: Option<String> = None;
+    let mut format = "table".to_string();
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--species" => {
+                i += 1;
+                if i >= args.len() {
+                    eprintln!("error: --species requires 'human' or 'mouse'");
+                    return 1;
+                }
+                species_str = args[i].clone();
+            }
+            "--baseline" => {
+                i += 1;
+                if i >= args.len() {
+                    eprintln!("error: --baseline requires a sample name");
+                    return 1;
+                }
+                baseline_name = Some(args[i].clone());
+            }
+            "--format" => {
+                i += 1;
+                if i >= args.len() {
+                    eprintln!("error: --format requires 'table' or 'json'");
+                    return 1;
+                }
+                format = args[i].to_ascii_lowercase();
+            }
+            other if other.starts_with("--") => {
+                eprintln!("error: unknown flag '{}'", other);
+                return 1;
+            }
+            p => file_path = Some(p.to_string()),
+        }
+        i += 1;
+    }
+    let path = match file_path {
+        Some(p) => p,
+        None => {
+            eprintln!("error: missing log2-cpm file path");
+            return 1;
+        }
+    };
+    let species = match Species::parse(&species_str) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("error: {}", e);
+            return 1;
+        }
+    };
+    let text = match fs::read_to_string(&path) {
+        Ok(t) => t,
+        Err(e) => {
+            eprintln!("error reading '{}': {}", path, e);
+            return 1;
+        }
+    };
+    let mat = match parse_matrix(&text, CollisionPolicy::Max) {
+        Ok(m) => m,
+        Err(e) => {
+            eprintln!("parse error: {}", e);
+            return 1;
+        }
+    };
+    let mut mapped_cols = Vec::new();
+    for col in &mat.samples {
+        let mapped = map_to_human(species, &col.genes, CollisionPolicy::Max);
+        mapped_cols.push((col.name.clone(), mapped.genes));
+    }
+    let baseline_map = baseline_name.as_ref().and_then(|b| {
+        mapped_cols
+            .iter()
+            .find(|(n, _)| n == b)
+            .map(|(_, g)| g.clone())
+    });
+
+    let mut any_failed = false;
+    if format == "json" {
+        println!("{{");
+        println!(
+            "  \"provenance\": {{\"mechanism\": \"{}\", \"quantification\": \"{}\", \"citation\": \"{}\"}},",
+            CALIBRATED_PROVENANCE.mechanism.tag(),
+            CALIBRATED_PROVENANCE.quantification.tag(),
+            CALIBRATED_PROVENANCE.citation
+        );
+        println!("  \"samples\": [");
+        for (idx, (name, genes)) in mapped_cols.iter().enumerate() {
+            let aud = evaluate_calibrated_blastema(genes, baseline_map.as_ref());
+            let pass = aud.verdict == CalibratedVerdict::Pass;
+            if !pass {
+                any_failed = true;
+            }
+            let comma = if idx + 1 < mapped_cols.len() { "," } else { "" };
+            println!(
+                "    {{\"sample\": \"{}\", \"core_mean\": {:.3}, \"cc_mean\": {:.3}, \"en1\": {:.3}, \"msx1\": {:.3}, \"prrx1\": {:.3}, \"passed\": {}, \"verdict\": \"{}\"}}{}",
+                json_escape(name),
+                aud.blastema_core_mean,
+                aud.cell_cycle_mean,
+                aud.en1,
+                aud.msx1,
+                aud.prrx1,
+                pass,
+                json_escape(&format!("{:?}", aud.verdict)),
+                comma
+            );
+        }
+        println!("  ]");
+        println!("}}");
+    } else {
+        println!(
+            "{:<22} {:>6} {:>6} {:>6} {:>6} {:>6}  {}",
+            "sample", "core", "cc", "en1", "msx1", "prrx1", "verdict"
+        );
+        for (name, genes) in &mapped_cols {
+            let aud = evaluate_calibrated_blastema(genes, baseline_map.as_ref());
+            if aud.verdict != CalibratedVerdict::Pass {
+                any_failed = true;
+            }
+            println!(
+                "{:<22} {:>6.2} {:>6.2} {:>6.2} {:>6.2} {:>6.2}  {:?}",
+                name, aud.blastema_core_mean, aud.cell_cycle_mean, aud.en1, aud.msx1, aud.prrx1, aud.verdict
+            );
+        }
+    }
+
+    if any_failed { 2 } else { 0 }
+}
+
 fn main() {
     let args: Vec<String> = env::args().skip(1).collect();
     let code = match args.first().map(String::as_str) {
         None | Some("simulate") => cmd_simulate(),
         Some("sweep") => cmd_sweep(&args[1..]),
         Some("audit") => cmd_audit(&args[1..]),
+        Some("calibrated-blastema") => cmd_calibrated_blastema(&args[1..]),
         Some("spatial") => cmd_spatial(&args[1..]),
         Some("paracrine") => cmd_paracrine(&args[1..]),
         Some("gaps") => cmd_gaps(&args[1..]),
