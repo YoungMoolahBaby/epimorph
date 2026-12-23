@@ -22,6 +22,9 @@ pub struct RegulonEdge {
     pub target: &'static str,
     pub weight: f64,
     pub sign: EdgeSign,
+    /// When true on an active regulon, this canonical direct target cannot be dormant (`contrib < 0.35`)
+    /// even if sibling targets lift the weighted mean above threshold.
+    pub essential: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -41,11 +44,11 @@ pub const YAP_TEAD_FIBROSIS_REGULON: Regulon = Regulon {
     tf: "YAP1",
     tf_transcript_checked: false,
     targets: &[
-        RegulonEdge { target: "CCN2", weight: 1.5, sign: EdgeSign::Activate },
-        RegulonEdge { target: "SERPINE1", weight: 1.2, sign: EdgeSign::Activate },
-        RegulonEdge { target: "POSTN", weight: 1.0, sign: EdgeSign::Activate },
-        RegulonEdge { target: "COL1A1", weight: 1.0, sign: EdgeSign::Activate },
-        RegulonEdge { target: "ACTA2", weight: 1.0, sign: EdgeSign::Activate },
+        RegulonEdge { target: "CCN2", weight: 1.5, sign: EdgeSign::Activate, essential: true },
+        RegulonEdge { target: "SERPINE1", weight: 1.2, sign: EdgeSign::Activate, essential: false },
+        RegulonEdge { target: "POSTN", weight: 1.0, sign: EdgeSign::Activate, essential: false },
+        RegulonEdge { target: "COL1A1", weight: 1.0, sign: EdgeSign::Activate, essential: false },
+        RegulonEdge { target: "ACTA2", weight: 1.0, sign: EdgeSign::Activate, essential: false },
     ],
     provenance: Provenance::new(Evidence::Mammal, Evidence::Hypothesis, "mascharak2021"),
 };
@@ -56,10 +59,10 @@ pub const WNT_LEF1_BLASTEMA_REGULON: Regulon = Regulon {
     tf: "LEF1",
     tf_transcript_checked: true,
     targets: &[
-        RegulonEdge { target: "AXIN2", weight: 1.5, sign: EdgeSign::Activate },
-        RegulonEdge { target: "MSX1", weight: 1.2, sign: EdgeSign::Activate },
-        RegulonEdge { target: "MSX2", weight: 1.0, sign: EdgeSign::Activate },
-        RegulonEdge { target: "PRRX1", weight: 1.2, sign: EdgeSign::Activate },
+        RegulonEdge { target: "AXIN2", weight: 1.5, sign: EdgeSign::Activate, essential: true },
+        RegulonEdge { target: "MSX1", weight: 1.2, sign: EdgeSign::Activate, essential: false },
+        RegulonEdge { target: "MSX2", weight: 1.0, sign: EdgeSign::Activate, essential: false },
+        RegulonEdge { target: "PRRX1", weight: 1.2, sign: EdgeSign::Activate, essential: true },
     ],
     provenance: Provenance::new(Evidence::Mammal, Evidence::Hypothesis, "storer2020;johnson2020;gerber2018"),
 };
@@ -70,24 +73,24 @@ pub const SHH_GLI1_PATTERNING_REGULON: Regulon = Regulon {
     tf: "GLI1",
     tf_transcript_checked: true,
     targets: &[
-        RegulonEdge { target: "PTCH1", weight: 1.5, sign: EdgeSign::Activate },
-        RegulonEdge { target: "WNT5A", weight: 1.2, sign: EdgeSign::Activate },
-        RegulonEdge { target: "HOXA13", weight: 1.3, sign: EdgeSign::Activate },
-        RegulonEdge { target: "HOXD13", weight: 1.2, sign: EdgeSign::Activate },
+        RegulonEdge { target: "PTCH1", weight: 1.5, sign: EdgeSign::Activate, essential: true },
+        RegulonEdge { target: "WNT5A", weight: 1.2, sign: EdgeSign::Activate, essential: false },
+        RegulonEdge { target: "HOXA13", weight: 1.3, sign: EdgeSign::Activate, essential: true },
+        RegulonEdge { target: "HOXD13", weight: 1.2, sign: EdgeSign::Activate, essential: false },
     ],
     provenance: Provenance::new(Evidence::Mammal, Evidence::Hypothesis, "cohn2011;rinn2006"),
 };
 
-/// Androgen-receptor transcriptional execution regulon (catches unliganded AR mRNA).
+/// Androgen-receptor transcriptional execution regulon (catches unliganded AR mRNA and missing MAFB).
 pub const AR_MATURATION_REGULON: Regulon = Regulon {
     name: "ar_mafb_maturation",
     tf: "AR",
     tf_transcript_checked: true,
     targets: &[
-        RegulonEdge { target: "MAFB", weight: 1.6, sign: EdgeSign::Activate },
-        RegulonEdge { target: "SRD5A2", weight: 1.2, sign: EdgeSign::Activate },
-        RegulonEdge { target: "IGF1", weight: 1.0, sign: EdgeSign::Activate },
-        RegulonEdge { target: "IGF1R", weight: 1.0, sign: EdgeSign::Activate },
+        RegulonEdge { target: "MAFB", weight: 1.6, sign: EdgeSign::Activate, essential: true },
+        RegulonEdge { target: "SRD5A2", weight: 1.2, sign: EdgeSign::Activate, essential: false },
+        RegulonEdge { target: "IGF1", weight: 1.0, sign: EdgeSign::Activate, essential: false },
+        RegulonEdge { target: "IGF1R", weight: 1.0, sign: EdgeSign::Activate, essential: false },
     ],
     provenance: Provenance::new(Evidence::Human, Evidence::Hypothesis, "cunha2019;suzuki2014"),
 };
@@ -98,10 +101,10 @@ pub const ESR1_MATURATION_REGULON: Regulon = Regulon {
     tf: "ESR1",
     tf_transcript_checked: true,
     targets: &[
-        RegulonEdge { target: "PGR", weight: 1.5, sign: EdgeSign::Activate },
-        RegulonEdge { target: "ESR2", weight: 1.0, sign: EdgeSign::Activate },
-        RegulonEdge { target: "IGF1", weight: 1.0, sign: EdgeSign::Activate },
-        RegulonEdge { target: "IGF1R", weight: 1.0, sign: EdgeSign::Activate },
+        RegulonEdge { target: "PGR", weight: 1.5, sign: EdgeSign::Activate, essential: true },
+        RegulonEdge { target: "ESR2", weight: 1.0, sign: EdgeSign::Activate, essential: false },
+        RegulonEdge { target: "IGF1", weight: 1.0, sign: EdgeSign::Activate, essential: false },
+        RegulonEdge { target: "IGF1R", weight: 1.0, sign: EdgeSign::Activate, essential: false },
     ],
     provenance: Provenance::new(Evidence::Human, Evidence::Hypothesis, "cunha2019"),
 };
@@ -112,12 +115,12 @@ pub const P53_QUIESCENCE_REGULON: Regulon = Regulon {
     tf: "TP53",
     tf_transcript_checked: false,
     targets: &[
-        RegulonEdge { target: "CDKN1A", weight: 1.5, sign: EdgeSign::Activate },
-        RegulonEdge { target: "BTG2", weight: 1.2, sign: EdgeSign::Activate },
-        RegulonEdge { target: "GADD45A", weight: 1.0, sign: EdgeSign::Activate },
-        RegulonEdge { target: "MKI67", weight: 1.5, sign: EdgeSign::Repress },
-        RegulonEdge { target: "TOP2A", weight: 1.2, sign: EdgeSign::Repress },
-        RegulonEdge { target: "CDK1", weight: 1.2, sign: EdgeSign::Repress },
+        RegulonEdge { target: "CDKN1A", weight: 1.5, sign: EdgeSign::Activate, essential: true },
+        RegulonEdge { target: "BTG2", weight: 1.2, sign: EdgeSign::Activate, essential: false },
+        RegulonEdge { target: "GADD45A", weight: 1.0, sign: EdgeSign::Activate, essential: false },
+        RegulonEdge { target: "MKI67", weight: 1.5, sign: EdgeSign::Repress, essential: true },
+        RegulonEdge { target: "TOP2A", weight: 1.2, sign: EdgeSign::Repress, essential: false },
+        RegulonEdge { target: "CDK1", weight: 1.2, sign: EdgeSign::Repress, essential: false },
     ],
     provenance: Provenance::new(Evidence::Human, Evidence::Hypothesis, "p53_wnt_quiescence_targets"),
 };
@@ -153,6 +156,13 @@ pub enum RegulonVerdict {
         tf_expr: f64,
         activity: f64,
     },
+    /// Weighted mean passed, but a canonical direct effector (e.g., MAFB, PTCH1, AXIN2, CDKN1A) failed.
+    RejectedEssentialTargetFailed {
+        regulon: &'static str,
+        target: &'static str,
+        contribution: f64,
+        min_required: f64,
+    },
     RejectedActivityOutOfBounds {
         regulon: &'static str,
         activity: f64,
@@ -178,6 +188,8 @@ pub fn evaluate_regulon(
     let mut missing = Vec::new();
     let mut weighted_sum = 0.0;
     let mut total_weight = 0.0;
+    let mut essential_failure: Option<(&'static str, f64)> = None;
+    const ESSENTIAL_FLOOR: f64 = 0.35;
 
     for edge in reg.targets {
         match profile.genes.get(edge.target) {
@@ -186,6 +198,9 @@ pub fn evaluate_regulon(
                     EdgeSign::Activate => v,
                     EdgeSign::Repress => 1.0 - v,
                 };
+                if edge.essential && contrib < ESSENTIAL_FLOOR && essential_failure.is_none() {
+                    essential_failure = Some((edge.target, contrib));
+                }
                 weighted_sum += edge.weight * contrib;
                 total_weight += edge.weight;
             }
@@ -234,7 +249,16 @@ pub fn evaluate_regulon(
                 }
             }
             if activity >= min_act {
-                RegulonVerdict::Pass
+                if let Some((target, contribution)) = essential_failure {
+                    RegulonVerdict::RejectedEssentialTargetFailed {
+                        regulon: reg.name,
+                        target,
+                        contribution,
+                        min_required: ESSENTIAL_FLOOR,
+                    }
+                } else {
+                    RegulonVerdict::Pass
+                }
             } else {
                 RegulonVerdict::RejectedActivityOutOfBounds {
                     regulon: reg.name,

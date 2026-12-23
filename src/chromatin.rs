@@ -138,8 +138,16 @@ pub fn parse_chromatin_matrix(text: &str) -> Result<BTreeMap<String, ChromatinPr
                     v, k, col.name
                 ));
             }
-            if let Some(region) = ChromatinRegion::parse(&k) {
-                prof.regions.insert(region, v);
+            match ChromatinRegion::parse(&k) {
+                Some(region) => {
+                    prof.regions.insert(region, v);
+                }
+                None => {
+                    return Err(format!(
+                        "unknown chromatin region '{}' in sample '{}'",
+                        k, col.name
+                    ));
+                }
             }
         }
         out.insert(col.name, prof);

@@ -138,6 +138,20 @@ pub const MOUSE_ORTHOLOGS: &[OrthologRelation] = &[
     OrthologRelation::OneToOne { mouse: "Slc2a1", human: "SLC2A1" },
     OrthologRelation::OneToOne { mouse: "Ddit3", human: "DDIT3" },
     OrthologRelation::OneToOne { mouse: "Bbc3", human: "BBC3" },
+    // Paracrine L-R axes (Stages 1-4)
+    OrthologRelation::OneToOne { mouse: "Ror2", human: "ROR2" },
+    OrthologRelation::OneToOne { mouse: "Tgfbr2", human: "TGFBR2" },
+    OrthologRelation::OneToOne { mouse: "Pdgfa", human: "PDGFA" },
+    OrthologRelation::OneToOne { mouse: "Osm", human: "OSM" },
+    OrthologRelation::OneToOne { mouse: "Osmr", human: "OSMR" },
+    OrthologRelation::OneToOne { mouse: "Nrg1", human: "NRG1" },
+    OrthologRelation::OneToOne { mouse: "Erbb3", human: "ERBB3" },
+    OrthologRelation::OneToOne { mouse: "Fgf10", human: "FGF10" },
+    OrthologRelation::OneToOne { mouse: "Fgfr2", human: "FGFR2" },
+    OrthologRelation::OneToOne { mouse: "Vegfa", human: "VEGFA" },
+    OrthologRelation::OneToOne { mouse: "Kdr", human: "KDR" },
+    OrthologRelation::OneToOne { mouse: "Ngf", human: "NGF" },
+    OrthologRelation::OneToOne { mouse: "Ntrk1", human: "NTRK1" },
 ];
 
 /// Warning emitted when cross-species mapping uses a non-1:1 substitution or encounters a divergent node.

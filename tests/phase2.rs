@@ -86,6 +86,34 @@ fn silent_transgene_overexpressing_lef1_with_locked_blastema_targets_is_discorda
     ));
 }
 
+#[test]
+fn ar_regulon_rejects_missing_essential_mafb_even_when_weighted_mean_passes() {
+    // SRD5A2, IGF1, IGF1R maxed to 1.0 -> weighted mean = 3.2/4.8 = 0.667 >= 0.65,
+    // yet essential masculinization effector MAFB = 0.0!
+    let no_mafb = ExpressionProfile::new().with_genes(&[
+        ("AR", 0.85),
+        ("MAFB", 0.00),
+        ("SRD5A2", 1.00),
+        ("IGF1", 1.00),
+        ("IGF1R", 1.00),
+    ]);
+    let audit = evaluate_regulon(
+        &AR_MATURATION_REGULON,
+        RegulonRequirement::ActiveAtLeast(0.65),
+        &no_mafb,
+    );
+    assert!(matches!(
+        audit.verdict,
+        RegulonVerdict::RejectedEssentialTargetFailed { target: "MAFB", .. }
+    ));
+}
+
+#[test]
+fn chromatin_matrix_rejects_unknown_region_typo() {
+    let typo = "region\ts1\nPLURIPOTENCY_ENHANCER\t0.05\n";
+    assert!(parse_chromatin_matrix(typo).is_err());
+}
+
 // --- Phase 2 Exit Criterion 3: Signed repression enforcement in Stage 6 p53 regulon ---
 
 #[test]

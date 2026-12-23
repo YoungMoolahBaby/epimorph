@@ -11,9 +11,11 @@ pub mod chromatin;
 pub mod matrix;
 pub mod normalize;
 pub mod orthologs;
+pub mod paracrine;
 pub mod program;
 pub mod regulon;
 pub mod signature;
+pub mod spatial;
 
 /// Empirical support level for a biological mechanism or quantitative parameter (`R9`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

@@ -98,7 +98,10 @@ pub fn gene_class(hgnc: &str) -> GeneClass {
         // Secreted ligands, receptors, cytokines, feedback regulators
         "TGFB1" | "TGFB3" | "SHH" | "PTCH1" | "WNT5A" | "PDGFRA" | "AXIN2" | "IGF1" | "IGF1R"
         | "IL6" | "IL10" | "TNF" | "IL1B" | "CXCL1" | "CXCL8" | "DKK1" | "SFRP1" | "SRD5A2"
-        | "MRC1" | "ARG1" | "NOS2" => GeneClass::SignalingLigandReceptor,
+        | "MRC1" | "ARG1" | "NOS2" | "ROR2" | "TGFBR2" | "PDGFA" | "OSM" | "OSMR" | "NRG1"
+        | "ERBB3" | "FGF10" | "FGFR2" | "VEGFA" | "KDR" | "NGF" | "NTRK1" => {
+            GeneClass::SignalingLigandReceptor
+        }
         // Structural ECM, cell cycle, metabolic / hypoxia / quiescence effectors
         _ => GeneClass::StructuralEcmCellCycle,
     }

@@ -12,11 +12,17 @@ use epimorph::normalize::{
     normalize_mapped_sample, panel_mean_log2fc, InputScale, CLASS_SATURATION_SPECS,
 };
 use epimorph::orthologs::{map_to_human, OrthologRelation, Species, MOUSE_ORTHOLOGS};
+use epimorph::paracrine::{
+    evaluate_stage_paracrine, AxisVerdict, ParacrineStage, ALL_PARACRINE_AXES,
+};
 use epimorph::regulon::{evaluate_stage_regulons, RegulonAudit, RegulonVerdict, ALL_REGULONS};
 use epimorph::signature::{
     evaluate_stage_signature, ExpressionProfile, SignatureAudit, SignatureVerdict, StageGate,
     ALL_PANELS, FIBROSIS_EXCLUSION, HYPOXIA_NECROSIS_EXCLUSION, ONCOGENIC_EMT_EXCLUSION,
     PLURIPOTENCY_EXCLUSION,
+};
+use epimorph::spatial::{
+    evaluate_stage3_spatial, parse_spatial_spots, SpatialVerdict, SPATIAL_GEOMETRY_PROVENANCE,
 };
 use epimorph::{program, run, Evidence, Tissue, Var};
 
@@ -28,6 +34,8 @@ epimorph — Goodhart-gated molecular GRN simulator & bioinformatics auditor
 USAGE:
   epimorph [simulate]
   epimorph audit <file.tsv|csv> --stage <stage> [OPTIONS]
+  epimorph spatial <spots.tsv|csv> [--format table|json]
+  epimorph paracrine <compartments.tsv|csv> --stage <wound|blastema|patterning|outgrowth> [OPTIONS]
   epimorph provenance
 
 AUDIT OPTIONS:
@@ -41,9 +49,9 @@ AUDIT OPTIONS:
   --format <table|json>                     (default: table)
 
 EXIT CODES:
-  0  success (all audited samples passed)
+  0  success (all audited samples/axes passed)
   1  usage / parse / normalization error
-  2  one or more audited samples rejected by Goodhart, regulon, chromatin, or exclusion gates"
+  2  one or more gates rejected by Goodhart, spatial, paracrine, regulon, chromatin, or exclusion checks"
     );
 }
 
@@ -219,6 +227,20 @@ fn regulon_failure_summary(audits: &[RegulonAudit]) -> Option<(&'static str, Str
                 return Some((
                     "REJECTED_REGULON_COVERAGE",
                     format!("{} missing targets [{}]", regulon, missing.join(",")),
+                ));
+            }
+            RegulonVerdict::RejectedEssentialTargetFailed {
+                regulon,
+                target,
+                contribution,
+                min_required,
+            } => {
+                return Some((
+                    "REJECTED_REGULON_ESSENTIAL",
+                    format!(
+                        "{}: essential target {} contrib={:.2} < {:.2}",
+                        regulon, target, contribution, min_required
+                    ),
                 ));
             }
             RegulonVerdict::RejectedActivityOutOfBounds { regulon, activity, requirement } => {
@@ -669,7 +691,29 @@ fn cmd_provenance() -> i32 {
         );
     }
 
-    println!("\n6. Cross-Species Ortholog Substitutions & Divergent Warnings");
+    println!("\n6. Multi-Compartment Paracrine L-R Axes ({} axes)", ALL_PARACRINE_AXES.len());
+    for ax in ALL_PARACRINE_AXES {
+        println!(
+            "   - {:<28} {}:{} -> {}:{} mech={:<12} quant={:<12} cite={}",
+            ax.name,
+            ax.sender,
+            ax.ligand,
+            ax.receiver,
+            ax.receptor,
+            ax.provenance.mechanism.tag(),
+            ax.provenance.quantification.tag(),
+            ax.provenance.citation
+        );
+    }
+
+    println!(
+        "\n7. Stage 3 Spatial Geometry Audit: mech={} quant={} cite={}",
+        SPATIAL_GEOMETRY_PROVENANCE.mechanism.tag(),
+        SPATIAL_GEOMETRY_PROVENANCE.quantification.tag(),
+        SPATIAL_GEOMETRY_PROVENANCE.citation
+    );
+
+    println!("\n8. Cross-Species Ortholog Substitutions & Divergent Warnings");
     for rel in MOUSE_ORTHOLOGS {
         match *rel {
             OrthologRelation::FunctionalHomolog { mouse, human, note, provenance } => {
@@ -704,7 +748,7 @@ fn cmd_provenance() -> i32 {
             }
         }
     }
-    println!("\n7. Unproven Mechanism Debt ([hypothesis] mechanisms: {})", hyp_mechanisms.len());
+    println!("\n9. Unproven Mechanism Debt ([hypothesis] mechanisms: {})", hyp_mechanisms.len());
     for item in hyp_mechanisms {
         println!("   - {}", item);
     }
@@ -712,11 +756,325 @@ fn cmd_provenance() -> i32 {
     0
 }
 
+fn cmd_spatial(args: &[String]) -> i32 {
+    if args.is_empty() {
+        eprintln!("error: missing spatial spots file path");
+        print_usage();
+        return 1;
+    }
+    let mut path: Option<String> = None;
+    let mut format = "table".to_string();
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--format" => {
+                i += 1;
+                if i >= args.len() {
+                    eprintln!("error: --format requires 'table' or 'json'");
+                    return 1;
+                }
+                format = args[i].to_ascii_lowercase();
+                if format != "table" && format != "json" {
+                    eprintln!("error: unsupported --format '{}'", format);
+                    return 1;
+                }
+            }
+            "-h" | "--help" => {
+                print_usage();
+                return 0;
+            }
+            other if other.starts_with("--") => {
+                eprintln!("error: unknown flag '{}'", other);
+                return 1;
+            }
+            p => {
+                if path.is_none() {
+                    path = Some(p.to_string());
+                } else {
+                    eprintln!("error: unexpected extra argument '{}'", p);
+                    return 1;
+                }
+            }
+        }
+        i += 1;
+    }
+
+    let p = match path {
+        Some(p) => p,
+        None => {
+            eprintln!("error: missing spatial spots file path");
+            return 1;
+        }
+    };
+    let text = match fs::read_to_string(&p) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("error reading '{}': {}", p, e);
+            return 1;
+        }
+    };
+    let ds = match parse_spatial_spots(&text) {
+        Ok(d) => d,
+        Err(e) => {
+            eprintln!("spatial parse error: {}", e);
+            return 1;
+        }
+    };
+    let audit = evaluate_stage3_spatial(&ds);
+    let passed = audit.verdict == SpatialVerdict::Pass;
+
+    if format == "json" {
+        let p_dec = audit
+            .ptch1_decay_spearman
+            .map_or("null".to_string(), |v| format!("{:.4}", v));
+        let g_dec = audit
+            .gli1_decay_spearman
+            .map_or("null".to_string(), |v| format!("{:.4}", v));
+        println!(
+            "{{\"spots\": {}, \"epi_shh\": {:.4}, \"mes_shh\": {:.4}, \"ptch1_decay_rho\": {}, \"gli1_decay_rho\": {}, \"derived_spatial_polarity\": {:.4}, \"passed\": {}, \"verdict\": \"{}\"}}",
+            audit.spot_count,
+            audit.epi_shh_mean,
+            audit.mes_shh_mean,
+            p_dec,
+            g_dec,
+            audit.derived_spatial_polarity,
+            passed,
+            json_escape(&format!("{:?}", audit.verdict))
+        );
+    } else {
+        println!(
+            "{:<8} {:>6} {:>8} {:>9} {:>9}",
+            "gene", "mean", "var", "morans_I", "pd_rho"
+        );
+        for m in &audit.gene_metrics {
+            let mi = m.morans_i.map_or("NA".to_string(), |v| format!("{:+.3}", v));
+            let pd = m.pd_spearman.map_or("NA".to_string(), |v| format!("{:+.3}", v));
+            println!("{:<8} {:>6.3} {:>8.4} {:>9} {:>9}", m.gene, m.mean, m.variance, mi, pd);
+        }
+        println!(
+            "\norganizer SHH: epi={:.2} vs mes={:.2} | decay_rho: PTCH1={:?}, GLI1={:?} | derived_polarity={:.2}",
+            audit.epi_shh_mean,
+            audit.mes_shh_mean,
+            audit.ptch1_decay_spearman,
+            audit.gli1_decay_spearman,
+            audit.derived_spatial_polarity
+        );
+        println!("verdict: {:?}", audit.verdict);
+    }
+
+    if passed {
+        0
+    } else {
+        2
+    }
+}
+
+fn cmd_paracrine(args: &[String]) -> i32 {
+    if args.is_empty() {
+        eprintln!("error: missing compartments matrix file path");
+        print_usage();
+        return 1;
+    }
+    let mut file_path: Option<String> = None;
+    let mut stage_str: Option<String> = None;
+    let mut species_str = "human".to_string();
+    let mut scale_str = "pre-scaled".to_string();
+    let mut library_size: Option<f64> = None;
+    let mut format = "table".to_string();
+
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--stage" => {
+                i += 1;
+                if i >= args.len() {
+                    eprintln!("error: --stage requires a value");
+                    return 1;
+                }
+                stage_str = Some(args[i].clone());
+            }
+            "--species" => {
+                i += 1;
+                if i >= args.len() {
+                    eprintln!("error: --species requires a value");
+                    return 1;
+                }
+                species_str = args[i].clone();
+            }
+            "--scale" => {
+                i += 1;
+                if i >= args.len() {
+                    eprintln!("error: --scale requires a value");
+                    return 1;
+                }
+                scale_str = args[i].clone();
+            }
+            "--library-size" => {
+                i += 1;
+                if i >= args.len() {
+                    eprintln!("error: --library-size requires a value");
+                    return 1;
+                }
+                match args[i].parse::<f64>() {
+                    Ok(v) => library_size = Some(v),
+                    Err(_) => {
+                        eprintln!("error: invalid --library-size '{}'", args[i]);
+                        return 1;
+                    }
+                }
+            }
+            "--format" => {
+                i += 1;
+                if i >= args.len() {
+                    eprintln!("error: --format requires 'table' or 'json'");
+                    return 1;
+                }
+                format = args[i].to_ascii_lowercase();
+            }
+            "-h" | "--help" => {
+                print_usage();
+                return 0;
+            }
+            other if other.starts_with("--") => {
+                eprintln!("error: unknown flag '{}'", other);
+                return 1;
+            }
+            p => {
+                if file_path.is_none() {
+                    file_path = Some(p.to_string());
+                } else {
+                    eprintln!("error: unexpected extra argument '{}'", p);
+                    return 1;
+                }
+            }
+        }
+        i += 1;
+    }
+
+    let path = match file_path {
+        Some(p) => p,
+        None => {
+            eprintln!("error: missing compartments matrix file path");
+            return 1;
+        }
+    };
+    let stage = match stage_str.as_deref() {
+        Some(s) => match ParacrineStage::parse(s) {
+            Ok(st) => st,
+            Err(e) => {
+                eprintln!("error: {}", e);
+                return 1;
+            }
+        },
+        None => {
+            eprintln!("error: --stage is required");
+            return 1;
+        }
+    };
+    let species = match Species::parse(&species_str) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("error: {}", e);
+            return 1;
+        }
+    };
+    let scale = match InputScale::parse(&scale_str, library_size) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("error: {}", e);
+            return 1;
+        }
+    };
+    let content = match fs::read_to_string(&path) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("error reading '{}': {}", path, e);
+            return 1;
+        }
+    };
+    let policy = CollisionPolicy::for_scale(scale);
+    let mat = match parse_matrix(&content, policy) {
+        Ok(m) => m,
+        Err(e) => {
+            eprintln!("parse error: {}", e);
+            return 1;
+        }
+    };
+
+    let mut compartments = BTreeMap::new();
+    for col in &mat.samples {
+        let mapped = map_to_human(species, &col.genes, policy);
+        let norm = match normalize_mapped_sample(&mapped, col.spatial_polarity, scale) {
+            Ok(n) => n,
+            Err(e) => {
+                eprintln!("normalization error in compartment '{}': {}", col.name, e);
+                return 1;
+            }
+        };
+        compartments.insert(col.name.to_ascii_lowercase(), norm.profile);
+    }
+
+    let rep = evaluate_stage_paracrine(stage, &compartments);
+    if format == "json" {
+        println!("{{");
+        println!("  \"stage\": \"{:?}\",", rep.stage);
+        println!("  \"passed\": {},", rep.passed);
+        println!("  \"axes\": [");
+        for (idx, ax) in rep.axes.iter().enumerate() {
+            let comma = if idx + 1 < rep.axes.len() { "," } else { "" };
+            println!(
+                "    {{\"axis\": \"{}\", \"sender\": \"{}\", \"ligand\": \"{}\", \"receiver\": \"{}\", \"receptor\": \"{}\", \"coupling\": {:.4}, \"verdict\": \"{}\"}}{}",
+                ax.axis,
+                ax.sender,
+                ax.ligand,
+                ax.receiver,
+                ax.receptor,
+                ax.coupling,
+                json_escape(&format!("{:?}", ax.verdict)),
+                comma
+            );
+        }
+        println!("  ]");
+        println!("}}");
+    } else {
+        println!(
+            "{:<28} {:<16} {:>6} {:<16} {:>6} {:>8}  {}",
+            "axis", "sender:lig", "val", "receiver:rec", "val", "coupling", "verdict"
+        );
+        for ax in &rep.axes {
+            let lv = ax.ligand_val.map_or("NA".to_string(), |v| format!("{:.2}", v));
+            let rv = ax.receptor_val.map_or("NA".to_string(), |v| format!("{:.2}", v));
+            println!(
+                "{:<28} {:<16} {:>6} {:<16} {:>6} {:>8.2}  {}",
+                ax.axis,
+                format!("{}:{}", ax.sender, ax.ligand),
+                lv,
+                format!("{}:{}", ax.receiver, ax.receptor),
+                rv,
+                ax.coupling,
+                if ax.verdict == AxisVerdict::Pass {
+                    "PASS".to_string()
+                } else {
+                    format!("{:?}", ax.verdict)
+                }
+            );
+        }
+    }
+
+    if rep.passed {
+        0
+    } else {
+        2
+    }
+}
+
 fn main() {
     let args: Vec<String> = env::args().skip(1).collect();
     let code = match args.first().map(String::as_str) {
         None | Some("simulate") => cmd_simulate(),
         Some("audit") => cmd_audit(&args[1..]),
+        Some("spatial") => cmd_spatial(&args[1..]),
+        Some("paracrine") => cmd_paracrine(&args[1..]),
         Some("provenance") => cmd_provenance(),
         Some("-h") | Some("--help") | Some("help") => {
             print_usage();

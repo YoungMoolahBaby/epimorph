@@ -1,0 +1,21 @@
+# PROVENANCE: synthetic-literature-derived (NOT raw scRNA-seq export)
+# Pre-scaled (0.0..=1.0) compartment-resolved pseudobulk profiles across Stages 1-4 paracrine axes.
+gene	epithelium	mesenchyme	schwann_nerve	endothelium	macrophage
+WNT5A	0.82	0.55	0.10	0.10	0.10
+ROR2	0.15	0.76	0.10	0.10	0.10
+TGFB3	0.25	0.20	0.10	0.10	0.84
+TGFBR2	0.30	0.78	0.25	0.30	0.25
+PDGFA	0.15	0.12	0.85	0.20	0.15
+PDGFRA	0.05	0.84	0.10	0.05	0.05
+OSM	0.05	0.05	0.78	0.05	0.30
+OSMR	0.10	0.76	0.10	0.15	0.10
+NRG1	0.10	0.08	0.82	0.10	0.05
+ERBB3	0.20	0.74	0.35	0.10	0.05
+SHH	0.90	0.04	0.02	0.02	0.02
+PTCH1	0.20	0.86	0.10	0.10	0.05
+FGF10	0.05	0.82	0.05	0.05	0.05
+FGFR2	0.84	0.20	0.10	0.10	0.05
+VEGFA	0.30	0.85	0.20	0.15	0.40
+KDR	0.05	0.05	0.05	0.88	0.05
+NGF	0.20	0.78	0.15	0.10	0.15
+NTRK1	0.05	0.05	0.82	0.05	0.05

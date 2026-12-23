@@ -88,7 +88,7 @@ genes) to **directed TF regulon activity** and **chromatin-state verification**.
 
 ---
 
-## Phase 3 — Spatial Gradient Analysis & Ligand–Receptor Paracrine Verification
+## Phase 3 — Spatial Gradient Analysis & Ligand–Receptor Paracrine Verification *(Complete — see [phase3-spec.md](file:///C:/dev/epimorph/docs/phase3-spec.md))*
 
 **Goal:** Replace scalar `spatial_polarity` with genuine **spatial transcriptomics geometry checks** and
 **multi-compartment ligand–receptor (L–R) coupling audits**.
