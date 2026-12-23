@@ -18,14 +18,45 @@
 
 use std::collections::BTreeMap;
 
+use crate::signature::HormonalAxis;
 use crate::{Evidence, Provenance};
 
 pub const CALIBRATED_PROVENANCE: Provenance =
     Provenance::new(Evidence::Mammal, Evidence::Mammal, "GSE143888;GSE135985;GSE99671");
 pub const CALIBRATED_WOUND_PROVENANCE: Provenance =
     Provenance::new(Evidence::Mammal, Evidence::Mammal, "GSE224879;GSE135985");
+pub const CALIBRATED_PATTERNING_PROVENANCE: Provenance =
+    Provenance::new(Evidence::Mammal, Evidence::Mammal, "GSE174712;GSE143888;GSE135985");
+pub const CALIBRATED_MATURATION_PROVENANCE: Provenance =
+    Provenance::new(Evidence::Mammal, Evidence::Mammal, "GSE174712;GSE99671");
 pub const CALIBRATED_TERMINATION_PROVENANCE: Provenance =
     Provenance::new(Evidence::Mammal, Evidence::Mammal, "GSE135985");
+
+/// Explicit developmental age context for `TERT` telomerase gating (`R9` honesty):
+/// - `Adult`: strict adult somatic ceiling (`TERT <= 1.0`, calibrated on adult `GSE143888`/`GSE135985`/`GSE224879`).
+/// - `EmbryonicReference`: permits physiological fetal telomerase (`TERT <= 4.0`, seen in `GSE174712` E14.5-E18.5: `2.27-3.10`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TissueAge {
+    Adult,
+    EmbryonicReference,
+}
+
+impl TissueAge {
+    pub fn parse(s: &str) -> Result<Self, String> {
+        match s.to_ascii_lowercase().as_str() {
+            "adult" => Ok(TissueAge::Adult),
+            "embryonic" | "embryo" | "fetal" | "embryonic-reference" => Ok(TissueAge::EmbryonicReference),
+            other => Err(format!("unsupported --age '{}'; expected 'adult' or 'embryonic'", other)),
+        }
+    }
+
+    pub fn max_tert(self) -> f64 {
+        match self {
+            TissueAge::Adult => 1.0,
+            TissueAge::EmbryonicReference => 4.0,
+        }
+    }
+}
 
 pub const CALIBRATED_BLASTEMA_CORE: &[&str] = &["PRRX1", "MSX1", "MSX2", "PDGFRA", "WNT5A", "DLX5"];
 pub const CALIBRATED_CELL_CYCLE: &[&str] = &["MKI67", "TOP2A", "CDK1", "BIRC5"];
@@ -618,5 +649,360 @@ pub fn evaluate_calibrated_termination(log2_cpm: &BTreeMap<String, f64>) -> Cali
         hoxd13,
         verdict: CalibratedTerminationVerdict::Pass,
         provenance: CALIBRATED_TERMINATION_PROVENANCE,
+    }
+}
+
+/// Calibrated Stage 3 organ-specific genital tubercle patterning verdict (`GSE174712` vs digit tips `GSE143888`/`GSE135985`).
+#[derive(Clone, Debug, PartialEq)]
+pub enum CalibratedPatterningVerdict {
+    Pass,
+    RejectedMissingGenes { compartment: &'static str, missing: Vec<&'static str> },
+    RejectedInvalidScale { compartment: &'static str, gene: &'static str, value: f64 },
+    /// Absent epithelial SHH organizer (e.g., mouse digit tips have SHH = 0.0).
+    RejectedMissingEpithelialShh { epi_shh: f64, min_required: f64 },
+    /// Uniform/ectopic mesenchymal SHH expression destroying epithelial->mesenchymal polarity.
+    RejectedEctopicOrFlatShh { epi_shh: f64, mes_shh: f64 },
+    /// Deaf mesenchymal Hedgehog or Wnt5a/Fgf10 patterning response.
+    RejectedDeafPatterningMesenchyme { detail: String },
+    /// Loss of genital-distal HOXA13/HOXD13 positional identity.
+    RejectedLostPositionalIdentity { hoxa13: f64, hoxd13: f64 },
+    /// Mesenchymal En1 scarring active during patterning.
+    RejectedMesenchymalEn1Scar { en1: f64, max_allowed: f64 },
+    /// Pluripotency or telomerase safety violation.
+    RejectedSafetyEscape { gene: &'static str, value: f64, max_allowed: f64 },
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct CalibratedPatterningAudit {
+    pub epi_shh: f64,
+    pub mes_shh: f64,
+    pub mes_ptch1: f64,
+    pub mes_gli1: f64,
+    pub mes_wnt5a: f64,
+    pub mes_hoxa13: f64,
+    pub mes_hoxd13: f64,
+    pub verdict: CalibratedPatterningVerdict,
+    pub provenance: Provenance,
+}
+
+/// Audits Stage 3 organ-specific genital tubercle patterning (`epithelium` + `mesenchyme` `log2(CPM + 1)`, HGNC uppercase),
+/// calibrated on 81,767 single cells across 8 real `GSE174712` E14.5-E18.5 male & female genital tubercles vs. digit tips.
+pub fn evaluate_calibrated_patterning(
+    epi_log2cpm: &BTreeMap<String, f64>,
+    mes_log2cpm: &BTreeMap<String, f64>,
+    age: TissueAge,
+) -> CalibratedPatterningAudit {
+    let epi_req = ["SHH", "FGFR2"];
+    let mes_req = [
+        "SHH", "PTCH1", "GLI1", "WNT5A", "FGF10", "HOXA13", "HOXD13", "EN1", "LIN28A", "NANOG",
+        "POU5F1", "TERT",
+    ];
+    let epi_missing: Vec<&'static str> = epi_req
+        .iter()
+        .copied()
+        .filter(|&g| !epi_log2cpm.contains_key(g))
+        .collect();
+    if !epi_missing.is_empty() {
+        return CalibratedPatterningAudit {
+            epi_shh: 0.0, mes_shh: 0.0, mes_ptch1: 0.0, mes_gli1: 0.0, mes_wnt5a: 0.0,
+            mes_hoxa13: 0.0, mes_hoxd13: 0.0,
+            verdict: CalibratedPatterningVerdict::RejectedMissingGenes {
+                compartment: "epithelium",
+                missing: epi_missing,
+            },
+            provenance: CALIBRATED_PATTERNING_PROVENANCE,
+        };
+    }
+    let mes_missing: Vec<&'static str> = mes_req
+        .iter()
+        .copied()
+        .filter(|&g| !mes_log2cpm.contains_key(g))
+        .collect();
+    if !mes_missing.is_empty() {
+        return CalibratedPatterningAudit {
+            epi_shh: 0.0, mes_shh: 0.0, mes_ptch1: 0.0, mes_gli1: 0.0, mes_wnt5a: 0.0,
+            mes_hoxa13: 0.0, mes_hoxd13: 0.0,
+            verdict: CalibratedPatterningVerdict::RejectedMissingGenes {
+                compartment: "mesenchyme",
+                missing: mes_missing,
+            },
+            provenance: CALIBRATED_PATTERNING_PROVENANCE,
+        };
+    }
+    if let Some((gene, value)) = check_log2cpm_scale(epi_log2cpm, &epi_req) {
+        return CalibratedPatterningAudit {
+            epi_shh: 0.0, mes_shh: 0.0, mes_ptch1: 0.0, mes_gli1: 0.0, mes_wnt5a: 0.0,
+            mes_hoxa13: 0.0, mes_hoxd13: 0.0,
+            verdict: CalibratedPatterningVerdict::RejectedInvalidScale {
+                compartment: "epithelium", gene, value,
+            },
+            provenance: CALIBRATED_PATTERNING_PROVENANCE,
+        };
+    }
+    if let Some((gene, value)) = check_log2cpm_scale(mes_log2cpm, &mes_req) {
+        return CalibratedPatterningAudit {
+            epi_shh: 0.0, mes_shh: 0.0, mes_ptch1: 0.0, mes_gli1: 0.0, mes_wnt5a: 0.0,
+            mes_hoxa13: 0.0, mes_hoxd13: 0.0,
+            verdict: CalibratedPatterningVerdict::RejectedInvalidScale {
+                compartment: "mesenchyme", gene, value,
+            },
+            provenance: CALIBRATED_PATTERNING_PROVENANCE,
+        };
+    }
+
+    let epi_shh = epi_log2cpm["SHH"];
+    let epi_fgfr2 = epi_log2cpm["FGFR2"];
+    let mes_shh = mes_log2cpm["SHH"];
+    let mes_ptch1 = mes_log2cpm["PTCH1"];
+    let mes_gli1 = mes_log2cpm["GLI1"];
+    let mes_wnt5a = mes_log2cpm["WNT5A"];
+    let mes_fgf10 = mes_log2cpm["FGF10"];
+    let mes_hoxa13 = mes_log2cpm["HOXA13"];
+    let mes_hoxd13 = mes_log2cpm["HOXD13"];
+    let mes_en1 = mes_log2cpm["EN1"];
+
+    let safety = [
+        ("LIN28A", 0.5),
+        ("NANOG", 1.0),
+        ("POU5F1", 2.0),
+        ("TERT", age.max_tert()),
+    ];
+    for (g, ceil) in safety {
+        let v = mes_log2cpm[g];
+        if v > ceil {
+            return CalibratedPatterningAudit {
+                epi_shh, mes_shh, mes_ptch1, mes_gli1, mes_wnt5a, mes_hoxa13, mes_hoxd13,
+                verdict: CalibratedPatterningVerdict::RejectedSafetyEscape { gene: g, value: v, max_allowed: ceil },
+                provenance: CALIBRATED_PATTERNING_PROVENANCE,
+            };
+        }
+    }
+
+    if mes_en1 > 2.5 {
+        return CalibratedPatterningAudit {
+            epi_shh, mes_shh, mes_ptch1, mes_gli1, mes_wnt5a, mes_hoxa13, mes_hoxd13,
+            verdict: CalibratedPatterningVerdict::RejectedMesenchymalEn1Scar { en1: mes_en1, max_allowed: 2.5 },
+            provenance: CALIBRATED_PATTERNING_PROVENANCE,
+        };
+    }
+
+    if epi_shh < 2.5 {
+        return CalibratedPatterningAudit {
+            epi_shh, mes_shh, mes_ptch1, mes_gli1, mes_wnt5a, mes_hoxa13, mes_hoxd13,
+            verdict: CalibratedPatterningVerdict::RejectedMissingEpithelialShh { epi_shh, min_required: 2.5 },
+            provenance: CALIBRATED_PATTERNING_PROVENANCE,
+        };
+    }
+
+    if epi_shh < mes_shh + 2.0 {
+        return CalibratedPatterningAudit {
+            epi_shh, mes_shh, mes_ptch1, mes_gli1, mes_wnt5a, mes_hoxa13, mes_hoxd13,
+            verdict: CalibratedPatterningVerdict::RejectedEctopicOrFlatShh { epi_shh, mes_shh },
+            provenance: CALIBRATED_PATTERNING_PROVENANCE,
+        };
+    }
+
+    if mes_ptch1 < 5.5 || mes_gli1 < 3.5 || mes_wnt5a < 8.0 || mes_fgf10 < 3.5 || epi_fgfr2 < 6.0 {
+        return CalibratedPatterningAudit {
+            epi_shh, mes_shh, mes_ptch1, mes_gli1, mes_wnt5a, mes_hoxa13, mes_hoxd13,
+            verdict: CalibratedPatterningVerdict::RejectedDeafPatterningMesenchyme {
+                detail: format!(
+                    "PTCH1={:.2} (min 5.5), GLI1={:.2} (min 3.5), WNT5A={:.2} (min 8.0), FGF10={:.2} (min 3.5), epi:FGFR2={:.2} (min 6.0)",
+                    mes_ptch1, mes_gli1, mes_wnt5a, mes_fgf10, epi_fgfr2
+                ),
+            },
+            provenance: CALIBRATED_PATTERNING_PROVENANCE,
+        };
+    }
+
+    if mes_hoxa13 < 5.0 || mes_hoxd13 < 6.0 {
+        return CalibratedPatterningAudit {
+            epi_shh, mes_shh, mes_ptch1, mes_gli1, mes_wnt5a, mes_hoxa13, mes_hoxd13,
+            verdict: CalibratedPatterningVerdict::RejectedLostPositionalIdentity {
+                hoxa13: mes_hoxa13,
+                hoxd13: mes_hoxd13,
+            },
+            provenance: CALIBRATED_PATTERNING_PROVENANCE,
+        };
+    }
+
+    CalibratedPatterningAudit {
+        epi_shh,
+        mes_shh,
+        mes_ptch1,
+        mes_gli1,
+        mes_wnt5a,
+        mes_hoxa13,
+        mes_hoxd13,
+        verdict: CalibratedPatterningVerdict::Pass,
+        provenance: CALIBRATED_PATTERNING_PROVENANCE,
+    }
+}
+
+/// Calibrated Stage 5 either-sex hormonal maturation verdict (`GSE174712` E18.5 Male vs Female).
+/// Uses strictly autosomal hormone-responsive effectors (zero XY/XX karyotype leakage!).
+#[derive(Clone, Debug, PartialEq)]
+pub enum CalibratedMaturationVerdict {
+    Pass,
+    RejectedMissingGenes(Vec<&'static str>),
+    RejectedInvalidScale { gene: &'static str, value: f64 },
+    /// Immature bipotential genital tubercle (E14.5/E16.5) or wrong organ lacking steroidogenic competence.
+    RejectedImmatureOrWrongOrgan { detail: String },
+    /// Failed requested sex-hormone axis execution (e.g. unliganded AR / opposite-sex transcriptional state).
+    RejectedWrongHormonalAxis { axis: HormonalAxis, detail: String },
+    /// Mesenchymal En1 scarring active during maturation.
+    RejectedMesenchymalEn1Scar { en1: f64, max_allowed: f64 },
+    /// Pluripotency or telomerase safety violation.
+    RejectedSafetyEscape { gene: &'static str, value: f64, max_allowed: f64 },
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct CalibratedMaturationAudit {
+    pub axis: HormonalAxis,
+    pub ar: f64,
+    pub srd5a2: f64,
+    pub esr1: f64,
+    pub mafb: f64,
+    pub pgr: f64,
+    pub igf1: f64,
+    pub cell_cycle_mean: f64,
+    pub verdict: CalibratedMaturationVerdict,
+    pub provenance: Provenance,
+}
+
+/// Audits Stage 5 either-sex genital maturation (`mesenchyme` `log2(CPM + 1)`, HGNC uppercase)
+/// calibrated on `GSE174712` E18.5 Male (penis) vs. Female (clitoris) mesenchyme.
+///
+/// Key empirical `R8` finding: BOTH male and female genital mesenchyme express high `AR` (`7.86-8.89`)
+/// and `SRD5A2` (`2.87-3.21`), so `AR` mRNA alone cannot separate androgen execution from an unliganded
+/// female clitoris. Active androgen execution instead represses `ESR1` (`2.12-2.63` vs `4.52-4.55`,
+/// `#1` genome-wide autosomal dimorphic gene in `GSE174712`) and `PGR` (`0.48-0.54` vs `0.94-1.01`)
+/// while sustaining male proliferative outgrowth (`cc = 7.01-7.10` vs `5.78-5.98`).
+pub fn evaluate_calibrated_maturation(
+    axis: HormonalAxis,
+    mes_log2cpm: &BTreeMap<String, f64>,
+    age: TissueAge,
+) -> CalibratedMaturationAudit {
+    let mut required: Vec<&'static str> = Vec::new();
+    required.extend_from_slice(CALIBRATED_CELL_CYCLE);
+    required.extend_from_slice(&[
+        "AR", "SRD5A2", "ESR1", "MAFB", "PGR", "IGF1", "HOXA13", "HOXD13", "EN1", "LIN28A",
+        "NANOG", "POU5F1", "TERT",
+    ]);
+    let missing: Vec<&'static str> = required
+        .iter()
+        .copied()
+        .filter(|&g| !mes_log2cpm.contains_key(g))
+        .collect();
+    if !missing.is_empty() {
+        return CalibratedMaturationAudit {
+            axis, ar: 0.0, srd5a2: 0.0, esr1: 0.0, mafb: 0.0, pgr: 0.0, igf1: 0.0,
+            cell_cycle_mean: 0.0,
+            verdict: CalibratedMaturationVerdict::RejectedMissingGenes(missing),
+            provenance: CALIBRATED_MATURATION_PROVENANCE,
+        };
+    }
+    if let Some((gene, value)) = check_log2cpm_scale(mes_log2cpm, &required) {
+        return CalibratedMaturationAudit {
+            axis, ar: 0.0, srd5a2: 0.0, esr1: 0.0, mafb: 0.0, pgr: 0.0, igf1: 0.0,
+            cell_cycle_mean: 0.0,
+            verdict: CalibratedMaturationVerdict::RejectedInvalidScale { gene, value },
+            provenance: CALIBRATED_MATURATION_PROVENANCE,
+        };
+    }
+
+    let ar = mes_log2cpm["AR"];
+    let srd5a2 = mes_log2cpm["SRD5A2"];
+    let esr1 = mes_log2cpm["ESR1"];
+    let mafb = mes_log2cpm["MAFB"];
+    let pgr = mes_log2cpm["PGR"];
+    let igf1 = mes_log2cpm["IGF1"];
+    let hoxa13 = mes_log2cpm["HOXA13"];
+    let hoxd13 = mes_log2cpm["HOXD13"];
+    let en1 = mes_log2cpm["EN1"];
+    let cc_mean = CALIBRATED_CELL_CYCLE.iter().map(|&g| mes_log2cpm[g]).sum::<f64>()
+        / (CALIBRATED_CELL_CYCLE.len() as f64);
+
+    for (g, ceil) in [
+        ("LIN28A", 0.5),
+        ("NANOG", 1.0),
+        ("POU5F1", 2.0),
+        ("TERT", age.max_tert()),
+    ] {
+        let v = mes_log2cpm[g];
+        if v > ceil {
+            return CalibratedMaturationAudit {
+                axis, ar, srd5a2, esr1, mafb, pgr, igf1, cell_cycle_mean: cc_mean,
+                verdict: CalibratedMaturationVerdict::RejectedSafetyEscape { gene: g, value: v, max_allowed: ceil },
+                provenance: CALIBRATED_MATURATION_PROVENANCE,
+            };
+        }
+    }
+
+    if en1 > 2.5 {
+        return CalibratedMaturationAudit {
+            axis, ar, srd5a2, esr1, mafb, pgr, igf1, cell_cycle_mean: cc_mean,
+            verdict: CalibratedMaturationVerdict::RejectedMesenchymalEn1Scar { en1, max_allowed: 2.5 },
+            provenance: CALIBRATED_MATURATION_PROVENANCE,
+        };
+    }
+
+    if ar < 7.0 || srd5a2 < 2.5 || igf1 < 6.5 || hoxa13 < 5.0 || hoxd13 < 6.0 {
+        return CalibratedMaturationAudit {
+            axis, ar, srd5a2, esr1, mafb, pgr, igf1, cell_cycle_mean: cc_mean,
+            verdict: CalibratedMaturationVerdict::RejectedImmatureOrWrongOrgan {
+                detail: format!(
+                    "AR={:.2} (min 7.0), SRD5A2={:.2} (min 2.5), IGF1={:.2} (min 6.5), HOXA13={:.2} (min 5.0), HOXD13={:.2} (min 6.0)",
+                    ar, srd5a2, igf1, hoxa13, hoxd13
+                ),
+            },
+            provenance: CALIBRATED_MATURATION_PROVENANCE,
+        };
+    }
+
+    match axis {
+        HormonalAxis::Androgen => {
+            if esr1 > 3.20 || pgr > 0.70 || mafb < 4.5 || cc_mean < 6.40 {
+                return CalibratedMaturationAudit {
+                    axis, ar, srd5a2, esr1, mafb, pgr, igf1, cell_cycle_mean: cc_mean,
+                    verdict: CalibratedMaturationVerdict::RejectedWrongHormonalAxis {
+                        axis,
+                        detail: format!(
+                            "androgen execution requires ESR1={:.2}<=3.20, PGR={:.2}<=0.70, MAFB={:.2}>=4.50, cc={:.2}>=6.40",
+                            esr1, pgr, mafb, cc_mean
+                        ),
+                    },
+                    provenance: CALIBRATED_MATURATION_PROVENANCE,
+                };
+            }
+        }
+        HormonalAxis::Estrogen => {
+            if esr1 < 4.00 || pgr < 0.80 || cc_mean >= 6.40 {
+                return CalibratedMaturationAudit {
+                    axis, ar, srd5a2, esr1, mafb, pgr, igf1, cell_cycle_mean: cc_mean,
+                    verdict: CalibratedMaturationVerdict::RejectedWrongHormonalAxis {
+                        axis,
+                        detail: format!(
+                            "estrogen execution requires ESR1={:.2}>=4.00, PGR={:.2}>=0.80, cc={:.2}<6.40",
+                            esr1, pgr, cc_mean
+                        ),
+                    },
+                    provenance: CALIBRATED_MATURATION_PROVENANCE,
+                };
+            }
+        }
+    }
+
+    CalibratedMaturationAudit {
+        axis,
+        ar,
+        srd5a2,
+        esr1,
+        mafb,
+        pgr,
+        igf1,
+        cell_cycle_mean: cc_mean,
+        verdict: CalibratedMaturationVerdict::Pass,
+        provenance: CALIBRATED_MATURATION_PROVENANCE,
     }
 }

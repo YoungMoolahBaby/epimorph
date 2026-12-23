@@ -36,13 +36,17 @@ with the regenerating vertebrate limb.
 - [docs/cross-species.md](file:///C:/dev/epimorph/docs/cross-species.md) — Comparative regenerative gap ledger
   across Axolotl → *Acomys* → *Mus* → Adult Human with falsifiable milestones.
 - [docs/calibration-gse143888.md](file:///C:/dev/epimorph/docs/calibration-gse143888.md),
-  [docs/calibration-cross-geo.md](file:///C:/dev/epimorph/docs/calibration-cross-geo.md), &
-  [docs/calibration-phase7.md](file:///C:/dev/epimorph/docs/calibration-phase7.md) — Empirical calibration across
-  **4 independent real NCBI GEO datasets**: `GSE143888` (40,190 mouse digit-tip cells), `GSE135985` (11,313 cells
-  including matched P2 scar & `56dpa` termination), `GSE99671` (36 human osteosarcoma tumors & paired normal bone:
-  `0/18` false positives), and `GSE224879` (17 *Acomys* scarless ear regeneration replicates).
-- [docs/roadmap.md](file:///C:/dev/epimorph/docs/roadmap.md) — Phased build plan and specifications (Phases 0–6,
-  all implemented and Goodhart-gated).
+  [docs/calibration-cross-geo.md](file:///C:/dev/epimorph/docs/calibration-cross-geo.md),
+  [docs/calibration-phase7.md](file:///C:/dev/epimorph/docs/calibration-phase7.md),
+  [docs/degas-phase7_5.md](file:///C:/dev/epimorph/docs/degas-phase7_5.md), &
+  [docs/calibration-phase8.md](file:///C:/dev/epimorph/docs/calibration-phase8.md) — Empirical calibration across
+  **5 independent real NCBI GEO datasets** (**133,270+ single cells + 53 bulk RNA-seq samples**): `GSE143888`
+  (40,190 mouse digit-tip cells), `GSE135985` (11,313 cells including matched P2 scar & `56dpa` termination),
+  `GSE174712` (81,767 mouse embryonic male & female genital tubercle cells across `E14.5–E18.5`), `GSE99671`
+  (36 human osteosarcoma tumors & paired normal bone: `0/18` false positives across Stages 1, 2, 3, 5, and 6),
+  and `GSE224879` (17 *Acomys* scarless ear regeneration replicates).
+- [docs/roadmap.md](file:///C:/dev/epimorph/docs/roadmap.md) — Phased build plan and specifications (Phases 0–8,
+  all implemented, degassed, and Goodhart-gated).
 
 ## The Goodhart-gated program
 
@@ -91,12 +95,14 @@ A dependency-free Rust crate:
 - [src/mex.rs](file:///C:/dev/epimorph/src/mex.rs) — Zero-dependency streaming 10x Cell Ranger MEX (`genes.tsv` +
   `matrix.mtx`) whole-tissue and orthogonal marker-stratified compartment pseudobulk aggregator.
 - [src/calibrated.rs](file:///C:/dev/epimorph/src/calibrated.rs) — Real-GEO empirically calibrated (`[mammal]`)
-  Stage 1 *Acomys* wound (`GSE224879`), Stage 2 blastema (`GSE143888;GSE135985;GSE99671`), and Stage 6 `56dpa`
-  termination (`GSE135985`) auditors.
+  Stage 1 *Acomys* wound (`GSE224879`), Stage 2 blastema (`GSE143888;GSE135985;GSE99671`), Stage 3 genital
+  tubercle `SHH` patterning (`GSE174712`), Stage 5 either-sex hormonal maturation (`GSE174712`, autosomal
+  `ESR1`/`PGR`/`MAFB`/`SRD5A2`), and Stage 6 `56dpa` termination (`GSE135985`) auditors.
 - [src/main.rs](file:///C:/dev/epimorph/src/main.rs) — CLI (`simulate`, `sweep`, `audit`, `calibrated-wound`,
-  `calibrated-blastema`, `calibrated-termination`, `spatial`, `paracrine`, `gaps`, `mex-pseudobulk`, `provenance`).
-- [tests/program.rs](file:///C:/dev/epimorph/tests/program.rs) & `tests/phase1..7.rs` — 78 integration,
-  bioinformatics, spatial, paracrine, envelope-sweep, gap-ledger, 4-dataset real-GEO, CLI, and red-team Goodhart
+  `calibrated-blastema`, `calibrated-patterning`, `calibrated-maturation`, `calibrated-termination`, `spatial`,
+  `paracrine`, `gaps`, `mex-pseudobulk`, `provenance`).
+- [tests/program.rs](file:///C:/dev/epimorph/tests/program.rs) & `tests/phase1..8.rs` — 87 integration,
+  bioinformatics, spatial, paracrine, envelope-sweep, gap-ledger, 5-dataset real-GEO, CLI, and red-team Goodhart
   tests.
 
 ```bash

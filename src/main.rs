@@ -4,9 +4,11 @@ use std::fs;
 use std::process;
 
 use epimorph::calibrated::{
-    evaluate_calibrated_blastema, evaluate_calibrated_permissive_wound,
-    evaluate_calibrated_termination, CalibratedTerminationVerdict, CalibratedVerdict,
-    CalibratedWoundVerdict, CALIBRATED_PROVENANCE, CALIBRATED_TERMINATION_PROVENANCE,
+    evaluate_calibrated_blastema, evaluate_calibrated_maturation, evaluate_calibrated_patterning,
+    evaluate_calibrated_permissive_wound, evaluate_calibrated_termination,
+    CalibratedMaturationVerdict, CalibratedPatterningVerdict, CalibratedTerminationVerdict,
+    CalibratedVerdict, CalibratedWoundVerdict, TissueAge, CALIBRATED_MATURATION_PROVENANCE,
+    CALIBRATED_PATTERNING_PROVENANCE, CALIBRATED_PROVENANCE, CALIBRATED_TERMINATION_PROVENANCE,
     CALIBRATED_WOUND_PROVENANCE,
 };
 use epimorph::chromatin::{
@@ -25,9 +27,9 @@ use epimorph::paracrine::{
 };
 use epimorph::regulon::{evaluate_stage_regulons, RegulonAudit, RegulonVerdict, ALL_REGULONS};
 use epimorph::signature::{
-    evaluate_stage_signature, ExpressionProfile, SignatureAudit, SignatureVerdict, StageGate,
-    ALL_PANELS, FIBROSIS_EXCLUSION, HYPOXIA_NECROSIS_EXCLUSION, ONCOGENIC_EMT_EXCLUSION,
-    PLURIPOTENCY_EXCLUSION,
+    evaluate_stage_signature, ExpressionProfile, HormonalAxis, SignatureAudit, SignatureVerdict,
+    StageGate, ALL_PANELS, FIBROSIS_EXCLUSION, HYPOXIA_NECROSIS_EXCLUSION,
+    ONCOGENIC_EMT_EXCLUSION, PLURIPOTENCY_EXCLUSION,
 };
 use epimorph::spatial::{
     evaluate_stage3_spatial, parse_spatial_spots, SpatialVerdict, SPATIAL_GEOMETRY_PROVENANCE,
@@ -46,6 +48,8 @@ USAGE:
   epimorph audit <file.tsv|csv> --stage <stage> [OPTIONS]
   epimorph calibrated-wound <file.tsv|csv> [--species human|mouse] [--format table|json]
   epimorph calibrated-blastema <file.tsv|csv> [--species human|mouse] [--baseline <sample>] [--format table|json]
+  epimorph calibrated-patterning <compartments.tsv|csv> [--species human|mouse] [--age adult|embryonic] [--format table|json]
+  epimorph calibrated-maturation <file.tsv|csv> --axis <androgen|estrogen> [--species human|mouse] [--age adult|embryonic] [--format table|json]
   epimorph calibrated-termination <file.tsv|csv> [--species human|mouse] [--format table|json]
   epimorph spatial <spots.tsv|csv> [--format table|json]
   epimorph paracrine <compartments.tsv|csv> --stage <wound|blastema|patterning|outgrowth> [OPTIONS]
@@ -722,7 +726,7 @@ fn cmd_provenance() -> i32 {
     }
 
     println!(
-        "\n7. Stage 3 Spatial Geometry & Real-GEO Calibrated Auditors:\n   - spatial_stage3         mech={} quant={} cite={}\n   - calibrated_wound       mech={} quant={} cite={}\n   - calibrated_blastema    mech={} quant={} cite={}\n   - calibrated_termination mech={} quant={} cite={}",
+        "\n7. Stage 3 Spatial Geometry & Real-GEO Calibrated Auditors:\n   - spatial_stage3         mech={} quant={} cite={}\n   - calibrated_wound       mech={} quant={} cite={}\n   - calibrated_blastema    mech={} quant={} cite={}\n   - calibrated_patterning  mech={} quant={} cite={}\n   - calibrated_maturation  mech={} quant={} cite={}\n   - calibrated_termination mech={} quant={} cite={}",
         SPATIAL_GEOMETRY_PROVENANCE.mechanism.tag(),
         SPATIAL_GEOMETRY_PROVENANCE.quantification.tag(),
         SPATIAL_GEOMETRY_PROVENANCE.citation,
@@ -732,6 +736,12 @@ fn cmd_provenance() -> i32 {
         CALIBRATED_PROVENANCE.mechanism.tag(),
         CALIBRATED_PROVENANCE.quantification.tag(),
         CALIBRATED_PROVENANCE.citation,
+        CALIBRATED_PATTERNING_PROVENANCE.mechanism.tag(),
+        CALIBRATED_PATTERNING_PROVENANCE.quantification.tag(),
+        CALIBRATED_PATTERNING_PROVENANCE.citation,
+        CALIBRATED_MATURATION_PROVENANCE.mechanism.tag(),
+        CALIBRATED_MATURATION_PROVENANCE.quantification.tag(),
+        CALIBRATED_MATURATION_PROVENANCE.citation,
         CALIBRATED_TERMINATION_PROVENANCE.mechanism.tag(),
         CALIBRATED_TERMINATION_PROVENANCE.quantification.tag(),
         CALIBRATED_TERMINATION_PROVENANCE.citation
@@ -1919,6 +1929,183 @@ fn cmd_calibrated_termination(args: &[String]) -> i32 {
     if any_failed { 2 } else { 0 }
 }
 
+fn cmd_calibrated_patterning(args: &[String]) -> i32 {
+    if args.is_empty() {
+        eprintln!("error: missing compartments log2-cpm file path");
+        return 1;
+    }
+    let mut file_path: Option<String> = None;
+    let mut species_str = "mouse".to_string();
+    let mut age_str = "adult".to_string();
+    let mut format = "table".to_string();
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--species" => {
+                i += 1;
+                if i >= args.len() { return 1; }
+                species_str = args[i].clone();
+            }
+            "--age" => {
+                i += 1;
+                if i >= args.len() { return 1; }
+                age_str = args[i].clone();
+            }
+            "--format" => {
+                i += 1;
+                if i >= args.len() {
+                    eprintln!("error: --format requires 'table' or 'json'");
+                    return 1;
+                }
+                format = args[i].to_ascii_lowercase();
+                if format != "table" && format != "json" {
+                    eprintln!("error: unsupported --format '{}'; expected 'table' or 'json'", format);
+                    return 1;
+                }
+            }
+            other if other.starts_with("--") => {
+                eprintln!("error: unknown flag '{}'", other);
+                return 1;
+            }
+            p => file_path = Some(p.to_string()),
+        }
+        i += 1;
+    }
+    let path = match file_path { Some(p) => p, None => return 1 };
+    let species = match Species::parse(&species_str) { Ok(s) => s, Err(e) => { eprintln!("error: {}", e); return 1; } };
+    let age = match TissueAge::parse(&age_str) { Ok(a) => a, Err(e) => { eprintln!("error: {}", e); return 1; } };
+    let text = match fs::read_to_string(&path) { Ok(t) => t, Err(e) => { eprintln!("error: {}", e); return 1; } };
+    let mat = match parse_matrix(&text, CollisionPolicy::Max) { Ok(m) => m, Err(e) => { eprintln!("error: {}", e); return 1; } };
+
+    let mut comps: BTreeMap<String, BTreeMap<String, f64>> = BTreeMap::new();
+    for col in &mat.samples {
+        let mapped = map_to_human(species, &col.genes, CollisionPolicy::Max);
+        comps.insert(col.name.to_ascii_lowercase(), mapped.genes);
+    }
+    let epi = match comps.get("epithelium") {
+        Some(e) => e,
+        None => { eprintln!("error: missing 'epithelium' compartment column"); return 1; }
+    };
+    let mes = match comps.get("mesenchyme") {
+        Some(m) => m,
+        None => { eprintln!("error: missing 'mesenchyme' compartment column"); return 1; }
+    };
+    let aud = evaluate_calibrated_patterning(epi, mes, age);
+    let pass = aud.verdict == CalibratedPatterningVerdict::Pass;
+
+    if format == "json" {
+        println!("{{");
+        println!("  \"provenance\": {{\"mechanism\": \"{}\", \"quantification\": \"{}\", \"citation\": \"{}\"}},",
+            CALIBRATED_PATTERNING_PROVENANCE.mechanism.tag(),
+            CALIBRATED_PATTERNING_PROVENANCE.quantification.tag(),
+            CALIBRATED_PATTERNING_PROVENANCE.citation);
+        println!("  \"age\": \"{:?}\", \"epi_shh\": {:.3}, \"mes_shh\": {:.3}, \"mes_ptch1\": {:.3}, \"mes_gli1\": {:.3}, \"mes_wnt5a\": {:.3}, \"mes_hoxa13\": {:.3}, \"mes_hoxd13\": {:.3}, \"passed\": {}, \"verdict\": \"{}\"",
+            age, aud.epi_shh, aud.mes_shh, aud.mes_ptch1, aud.mes_gli1, aud.mes_wnt5a, aud.mes_hoxa13, aud.mes_hoxd13,
+            pass, json_escape(&format!("{:?}", aud.verdict)));
+        println!("}}");
+    } else {
+        println!("{:>7} {:>7} {:>6} {:>6} {:>6} {:>6} {:>6}  {}", "epi_shh", "mes_shh", "ptch1", "gli1", "wnt5a", "hoxa13", "hoxd13", "verdict");
+        println!("{:>7.2} {:>7.2} {:>6.2} {:>6.2} {:>6.2} {:>6.2} {:>6.2}  {:?}",
+            aud.epi_shh, aud.mes_shh, aud.mes_ptch1, aud.mes_gli1, aud.mes_wnt5a, aud.mes_hoxa13, aud.mes_hoxd13, aud.verdict);
+    }
+    if pass { 0 } else { 2 }
+}
+
+fn cmd_calibrated_maturation(args: &[String]) -> i32 {
+    if args.is_empty() {
+        eprintln!("error: missing log2-cpm file path");
+        return 1;
+    }
+    let mut file_path: Option<String> = None;
+    let mut axis_str: Option<String> = None;
+    let mut species_str = "mouse".to_string();
+    let mut age_str = "adult".to_string();
+    let mut format = "table".to_string();
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--axis" => {
+                i += 1;
+                if i >= args.len() { return 1; }
+                axis_str = Some(args[i].clone());
+            }
+            "--species" => {
+                i += 1;
+                if i >= args.len() { return 1; }
+                species_str = args[i].clone();
+            }
+            "--age" => {
+                i += 1;
+                if i >= args.len() { return 1; }
+                age_str = args[i].clone();
+            }
+            "--format" => {
+                i += 1;
+                if i >= args.len() {
+                    eprintln!("error: --format requires 'table' or 'json'");
+                    return 1;
+                }
+                format = args[i].to_ascii_lowercase();
+                if format != "table" && format != "json" {
+                    eprintln!("error: unsupported --format '{}'; expected 'table' or 'json'", format);
+                    return 1;
+                }
+            }
+            other if other.starts_with("--") => {
+                eprintln!("error: unknown flag '{}'", other);
+                return 1;
+            }
+            p => file_path = Some(p.to_string()),
+        }
+        i += 1;
+    }
+    let path = match file_path { Some(p) => p, None => return 1 };
+    let axis = match axis_str.as_deref().map(|s| s.to_ascii_lowercase()).as_deref() {
+        Some("androgen") | Some("male") => HormonalAxis::Androgen,
+        Some("estrogen") | Some("female") => HormonalAxis::Estrogen,
+        Some(other) => { eprintln!("error: unsupported --axis '{}'; expected 'androgen' or 'estrogen'", other); return 1; }
+        None => { eprintln!("error: --axis <androgen|estrogen> is required"); return 1; }
+    };
+    let species = match Species::parse(&species_str) { Ok(s) => s, Err(e) => { eprintln!("error: {}", e); return 1; } };
+    let age = match TissueAge::parse(&age_str) { Ok(a) => a, Err(e) => { eprintln!("error: {}", e); return 1; } };
+    let text = match fs::read_to_string(&path) { Ok(t) => t, Err(e) => { eprintln!("error: {}", e); return 1; } };
+    let mat = match parse_matrix(&text, CollisionPolicy::Max) { Ok(m) => m, Err(e) => { eprintln!("error: {}", e); return 1; } };
+
+    let mut any_failed = false;
+    if format == "json" {
+        println!("{{");
+        println!("  \"provenance\": {{\"mechanism\": \"{}\", \"quantification\": \"{}\", \"citation\": \"{}\"}},",
+            CALIBRATED_MATURATION_PROVENANCE.mechanism.tag(),
+            CALIBRATED_MATURATION_PROVENANCE.quantification.tag(),
+            CALIBRATED_MATURATION_PROVENANCE.citation);
+        println!("  \"axis\": \"{:?}\", \"age\": \"{:?}\",", axis, age);
+        println!("  \"samples\": [");
+        for (idx, col) in mat.samples.iter().enumerate() {
+            let mapped = map_to_human(species, &col.genes, CollisionPolicy::Max);
+            let aud = evaluate_calibrated_maturation(axis, &mapped.genes, age);
+            let pass = aud.verdict == CalibratedMaturationVerdict::Pass;
+            if !pass { any_failed = true; }
+            let comma = if idx + 1 < mat.samples.len() { "," } else { "" };
+            println!(
+                "    {{\"sample\": \"{}\", \"ar\": {:.3}, \"srd5a2\": {:.3}, \"esr1\": {:.3}, \"mafb\": {:.3}, \"pgr\": {:.3}, \"cc\": {:.3}, \"passed\": {}, \"verdict\": \"{}\"}}{}",
+                json_escape(&col.name), aud.ar, aud.srd5a2, aud.esr1, aud.mafb, aud.pgr, aud.cell_cycle_mean, pass,
+                json_escape(&format!("{:?}", aud.verdict)), comma
+            );
+        }
+        println!("  ]\n}}");
+    } else {
+        println!("{:<22} {:>6} {:>6} {:>6} {:>6} {:>6} {:>6}  {}", "sample", "ar", "5ar2", "esr1", "mafb", "pgr", "cc", "verdict");
+        for col in &mat.samples {
+            let mapped = map_to_human(species, &col.genes, CollisionPolicy::Max);
+            let aud = evaluate_calibrated_maturation(axis, &mapped.genes, age);
+            if aud.verdict != CalibratedMaturationVerdict::Pass { any_failed = true; }
+            println!("{:<22} {:>6.2} {:>6.2} {:>6.2} {:>6.2} {:>6.2} {:>6.2}  {:?}",
+                col.name, aud.ar, aud.srd5a2, aud.esr1, aud.mafb, aud.pgr, aud.cell_cycle_mean, aud.verdict);
+        }
+    }
+    if any_failed { 2 } else { 0 }
+}
+
 fn main() {
     let args: Vec<String> = env::args().skip(1).collect();
     let code = match args.first().map(String::as_str) {
@@ -1927,6 +2114,8 @@ fn main() {
         Some("audit") => cmd_audit(&args[1..]),
         Some("calibrated-wound") => cmd_calibrated_wound(&args[1..]),
         Some("calibrated-blastema") => cmd_calibrated_blastema(&args[1..]),
+        Some("calibrated-patterning") => cmd_calibrated_patterning(&args[1..]),
+        Some("calibrated-maturation") => cmd_calibrated_maturation(&args[1..]),
         Some("calibrated-termination") => cmd_calibrated_termination(&args[1..]),
         Some("spatial") => cmd_spatial(&args[1..]),
         Some("paracrine") => cmd_paracrine(&args[1..]),

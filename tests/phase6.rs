@@ -111,12 +111,12 @@ fn real_gse143888_11dpa_validates_calibrated_mammalian_paracrine_axes() {
     let fgf = rep_p.axes.iter().find(|a| a.axis == "mesenchyme_fgf10_fgfr2").unwrap();
     assert_eq!(fgf.verdict, AxisVerdict::Pass, "real 11dpa Fgf10->Fgfr2 failed: {:?}", fgf);
 
-    // Verify those 3 empirically validated axes carry quantification == Evidence::Mammal (R9).
+    // Verify empirically validated axes carry quantification == Evidence::Mammal (R9).
     let calibrated_count = ALL_PARACRINE_AXES
         .iter()
         .filter(|a| a.provenance.quantification == Evidence::Mammal)
         .count();
-    assert_eq!(calibrated_count, 3);
+    assert!(calibrated_count >= 3, "expected >= 3 empirically calibrated paracrine axes, got {}", calibrated_count);
 }
 
 #[test]

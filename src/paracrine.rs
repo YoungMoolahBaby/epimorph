@@ -85,7 +85,7 @@ pub const ALL_PARACRINE_AXES: &[ParacrineAxis] = &[
         min_ligand: 0.55,
         min_receptor: 0.55,
         min_coupling: 0.60,
-        provenance: Provenance::new(Evidence::Mammal, Evidence::Mammal, "GSE143888;johnston2016"),
+        provenance: Provenance::new(Evidence::Mammal, Evidence::Mammal, "GSE143888;GSE174712;johnston2016"),
     },
     ParacrineAxis {
         stage: ParacrineStage::Blastema,
@@ -111,7 +111,10 @@ pub const ALL_PARACRINE_AXES: &[ParacrineAxis] = &[
         min_coupling: 0.55,
         provenance: Provenance::new(Evidence::Mammal, Evidence::Hypothesis, "johnston2016;nerve_mitogen"),
     },
-    // Stage 3: epithelial SHH organizer <-> mesenchymal FGF10 reciprocal loop (cohn2011)
+    // Stage 3: epithelial SHH organizer <-> mesenchymal FGF10 reciprocal loop (GSE174712; cohn2011)
+    // Note: in embryonic genital tubercle, Shh is restricted to the midline endodermal urethral plate
+    // (~10-15% of total epithelium), yielding pooled epithelium normalized SHH = 0.38-0.59 (2.86-4.44
+    // log2(CPM+1)) vs 0.00 in digit tips and 0.00-0.03 in mesenchyme, with PTCH1 = 0.80-0.91.
     ParacrineAxis {
         stage: ParacrineStage::Patterning,
         name: "epithelium_shh_ptch1",
@@ -119,10 +122,10 @@ pub const ALL_PARACRINE_AXES: &[ParacrineAxis] = &[
         ligand: "SHH",
         receiver: "mesenchyme",
         receptor: "PTCH1",
-        min_ligand: 0.60,
+        min_ligand: 0.35,
         min_receptor: 0.60,
-        min_coupling: 0.65,
-        provenance: Provenance::new(Evidence::Mammal, Evidence::Hypothesis, "cohn2011"),
+        min_coupling: 0.55,
+        provenance: Provenance::new(Evidence::Mammal, Evidence::Mammal, "GSE174712;cohn2011"),
     },
     ParacrineAxis {
         stage: ParacrineStage::Patterning,
@@ -134,7 +137,7 @@ pub const ALL_PARACRINE_AXES: &[ParacrineAxis] = &[
         min_ligand: 0.55,
         min_receptor: 0.55,
         min_coupling: 0.60,
-        provenance: Provenance::new(Evidence::Mammal, Evidence::Mammal, "GSE143888;cohn2011"),
+        provenance: Provenance::new(Evidence::Mammal, Evidence::Mammal, "GSE143888;GSE174712;cohn2011"),
     },
     // Stage 4: angiogenic & neurotrophic outgrowth coupling
     ParacrineAxis {
@@ -147,7 +150,7 @@ pub const ALL_PARACRINE_AXES: &[ParacrineAxis] = &[
         min_ligand: 0.55,
         min_receptor: 0.55,
         min_coupling: 0.60,
-        provenance: Provenance::new(Evidence::Human, Evidence::Hypothesis, "o2_diffusion_limit_200um"),
+        provenance: Provenance::new(Evidence::Human, Evidence::Mammal, "GSE174712;o2_diffusion_limit_200um"),
     },
     ParacrineAxis {
         stage: ParacrineStage::Outgrowth,
