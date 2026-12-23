@@ -1,0 +1,9 @@
+[package]
+name = "epimorph"
+version = "0.0.1"
+edition = "2021"
+description = "A staged, gated specification of in-place organ regeneration, with a toy simulator. Speculative."
+license = "MIT"
+publish = false
+
+[dependencies]
