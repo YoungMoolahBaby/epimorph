@@ -1,0 +1,62 @@
+# PROVENANCE: synthetic-literature-derived (NOT raw GEO export)
+# Scale: log2(CPM + 1) | Species: human (HGNC)
+# Benchmark columns for Stage 1 (wound) and Stage 6 (termination) Goodhart gates.
+gene	scarless_permissive_wound	chronic_ulcer	macrophage_ablated	homeostatic_termination	sasp_senescent_stop
+# Stage 1: signaling wound epidermis (KRT17/MMP9: sat 10.0; TP63/DLX5: sat 6.0; TGFB3: sat 7.5)
+KRT17	8.2	1.0	8.0	2.0	2.0
+TP63	4.8	0.6	4.6	1.5	1.5
+DLX5	4.6	0.5	4.5	0.4	0.4
+TGFB3	6.0	0.8	5.8	1.0	1.0
+MMP9	7.8	1.2	7.5	0.8	0.8
+# Stage 1: reparative macrophage niche (MRC1/ARG1/IL10: sat 7.5)
+MRC1	5.8	1.2	0.3	1.2	1.2
+ARG1	5.5	1.0	0.2	0.8	0.8
+IL10	5.4	0.8	0.2	0.8	0.8
+# Exclusions: fibrosis (EN1: sat 6.0; TGFB1: sat 7.5; ACTA2/COL1A1/CCN2/SERPINE1/POSTN: sat 10.0)
+EN1	0.4	0.3	0.3	0.2	0.4
+TGFB1	0.8	0.9	0.6	0.6	1.2
+ACTA2	1.0	0.8	0.8	1.0	1.4
+COL1A1	1.2	0.9	1.0	1.2	1.8
+CCN2	0.9	0.8	0.8	0.8	1.2
+SERPINE1	0.8	1.0	0.7	0.8	1.5
+POSTN	0.9	0.8	0.8	0.8	1.2
+# Exclusions: chronic inflammation (TNF/IL1B/NOS2/CXCL1: sat 7.5)
+TNF	0.6	3.8	0.2	0.4	1.2
+IL1B	0.7	4.2	0.2	0.4	1.4
+NOS2	0.5	3.5	0.1	0.3	1.0
+CXCL1	0.6	4.0	0.2	0.4	1.5
+# Cell cycle confounders (sat 10.0)
+MKI67	3.5	0.5	3.2	0.4	0.3
+TOP2A	3.2	0.4	3.0	0.3	0.2
+CDK1	3.0	0.4	2.8	0.3	0.2
+PCNA	3.4	0.5	3.1	0.4	0.3
+BIRC5	2.8	0.3	2.6	0.2	0.2
+# Blastema markers (PRRX1/MSX1/MSX2/LEF1: sat 6.0; PDGFRA/AXIN2: sat 7.5)
+PRRX1	0.8	0.3	0.6	0.4	0.3
+MSX1	0.6	0.2	0.5	0.3	0.2
+MSX2	0.6	0.2	0.5	0.3	0.2
+PDGFRA	1.0	0.4	0.9	0.6	0.5
+LEF1	0.5	0.2	0.4	0.3	0.2
+AXIN2	0.6	0.2	0.5	0.4	0.3
+# Oncogenic/EMT (MYC/SNAI1/TWIST1: sat 6.0; CCND1: sat 10.0)
+MYC	0.8	0.4	0.7	0.5	0.4
+SNAI1	0.4	0.5	0.4	0.3	0.4
+TWIST1	0.4	0.4	0.4	0.3	0.4
+CCND1	1.2	0.6	1.0	0.8	0.6
+# Stage 6: termination quiescence (CDKN1A/BTG2/GADD45A: sat 10.0; DKK1/SFRP1: sat 7.5)
+CDKN1A	1.2	1.5	1.0	7.8	8.2
+BTG2	1.0	1.2	1.0	7.5	7.4
+DKK1	0.8	0.6	0.8	6.0	5.8
+SFRP1	0.8	0.6	0.8	5.8	5.6
+GADD45A	1.0	1.4	1.0	7.2	7.5
+# Stage 6 exclusion: SASP senescence (CDKN2A/MMP3: sat 10.0; IL6/CXCL8: sat 7.5)
+CDKN2A	0.4	1.2	0.4	0.6	8.4
+IL6	0.6	3.8	0.2	0.5	6.2
+CXCL8	0.5	3.6	0.2	0.4	6.0
+MMP3	0.6	2.5	0.4	0.5	7.8
+# Hypoxia / stress apoptosis (LDHA/BNIP3/SLC2A1/BBC3: sat 10.0; DDIT3: sat 6.0)
+LDHA	1.2	7.2	1.2	1.0	1.2
+BNIP3	0.8	6.8	0.8	0.6	0.8
+SLC2A1	1.0	7.0	1.0	0.8	1.0
+DDIT3	0.5	4.2	0.5	0.4	0.6
+BBC3	0.6	6.5	0.6	0.6	0.8

@@ -33,7 +33,7 @@ capability cannot be gamed by a degenerate biological or statistical mimic.
 
 ---
 
-## Phase 1 — Real Multi-Omics Ingestion, Normalization & CLI Auditor
+## Phase 1 — Real Multi-Omics Ingestion, Normalization & CLI Auditor *(Complete — see [phase1-spec.md](file:///C:/dev/epimorph/docs/phase1-spec.md))*
 
 **Goal:** Run the Goodhart-gated bioinformatics auditor directly on real public pseudobulk expression matrices
 (from GEO / CELLxGENE), rather than only synthetic in-memory vectors.

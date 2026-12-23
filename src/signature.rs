@@ -113,6 +113,24 @@ pub const HYPOXIA_NECROSIS_EXCLUSION: GenePanel = GenePanel {
     provenance: Provenance::new(Evidence::Human, Evidence::Hypothesis, "hif1a_stress_targets"),
 };
 
+/// All curated RNA-seq panels in `epimorph::signature` (for `R9` provenance auditing).
+pub const ALL_PANELS: &[&GenePanel] = &[
+    &CELL_CYCLE_CONFOUNDERS,
+    &PERMISSIVE_WOUND_IDENTITY,
+    &REPARATIVE_MACROPHAGE_IDENTITY,
+    &FIBROSIS_EXCLUSION,
+    &CHRONIC_INFLAMMATION_EXCLUSION,
+    &BLASTEMA_IDENTITY,
+    &PLURIPOTENCY_EXCLUSION,
+    &ONCOGENIC_EMT_EXCLUSION,
+    &PATTERNING_IDENTITY,
+    &MATURATION_ANDROGEN_IDENTITY,
+    &MATURATION_ESTROGEN_IDENTITY,
+    &TERMINATION_IDENTITY,
+    &SASP_SENESCENCE_EXCLUSION,
+    &HYPOXIA_NECROSIS_EXCLUSION,
+];
+
 /// Sex-hormone developmental maturation axis (`docs/spec.md`: external genitalia of either sex).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HormonalAxis {
@@ -128,6 +146,38 @@ pub enum StageGate {
     Patterning,
     Maturation(HormonalAxis),
     Termination,
+}
+
+impl StageGate {
+    pub fn parse(s: &str) -> Result<Self, String> {
+        match s.to_ascii_lowercase().as_str() {
+            "wound" | "permissive-wound" | "stage1" => Ok(StageGate::PermissiveWound),
+            "blastema" | "stage2" => Ok(StageGate::Blastema),
+            "patterning" | "stage3" => Ok(StageGate::Patterning),
+            "maturation-androgen" | "maturation" | "stage5-androgen" => {
+                Ok(StageGate::Maturation(HormonalAxis::Androgen))
+            }
+            "maturation-estrogen" | "stage5-estrogen" => {
+                Ok(StageGate::Maturation(HormonalAxis::Estrogen))
+            }
+            "termination" | "stage6" => Ok(StageGate::Termination),
+            other => Err(format!(
+                "unsupported stage '{}'; expected wound, blastema, patterning, maturation-androgen, maturation-estrogen, or termination",
+                other
+            )),
+        }
+    }
+
+    pub fn primary_identity_panel(self) -> &'static GenePanel {
+        match self {
+            StageGate::PermissiveWound => &PERMISSIVE_WOUND_IDENTITY,
+            StageGate::Blastema => &BLASTEMA_IDENTITY,
+            StageGate::Patterning => &PATTERNING_IDENTITY,
+            StageGate::Maturation(HormonalAxis::Androgen) => &MATURATION_ANDROGEN_IDENTITY,
+            StageGate::Maturation(HormonalAxis::Estrogen) => &MATURATION_ESTROGEN_IDENTITY,
+            StageGate::Termination => &TERMINATION_IDENTITY,
+        }
+    }
 }
 
 /// A normalized gene expression profile (HGNC symbol -> `0.0..=1.0`), optionally paired with a
@@ -192,6 +242,7 @@ impl ExpressionProfile {
     /// Parses a simple two-column CSV or TSV (`gene,value` or `gene\tvalue`) with optional header.
     /// Comments starting with `#` and blank lines are ignored.
     pub fn from_delimited(text: &str) -> Result<Self, String> {
+        let text = text.strip_prefix('\u{feff}').unwrap_or(text);
         let mut profile = Self::new();
         let mut first_content_line = true;
         for (idx, raw_line) in text.lines().enumerate() {

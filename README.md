@@ -54,19 +54,27 @@ invariants (`Proliferation`, `Pluripotency`, `GenomicInstability`, `Viability`) 
 
 A dependency-free Rust crate:
 
-- [src/lib.rs](file:///C:/dev/epimorph/src/lib.rs) — 15-module tissue state, `Evidence`/`Provenance` types,
-  coupled biological feedbacks (Hill repression, perfusion-deficit hypoxia, replication-stress instability, SASP
-  feedback), and the Goodhart-gated executor (`Failure::Goodharted`, `Blocked`, `Stalled`, `Aborted`, `Incomplete`).
-- [src/program.rs](file:///C:/dev/epimorph/src/program.rs) — The cited, evidence-typed six-stage reference program.
-- [src/signature.rs](file:///C:/dev/epimorph/src/signature.rs) — Bioinformatics HGNC gene-panel auditor with
-  CSV/TSV ingestion, cell-cycle confounder detection, exclusion panels, and spatial-gradient checks.
-- [src/main.rs](file:///C:/dev/epimorph/src/main.rs) — Runs the reference program, prints the daily trace,
-  evidence provenance breakdown, and a live Goodhart bioinformatics check.
-- [tests/program.rs](file:///C:/dev/epimorph/tests/program.rs) — Integration and red-team Goodhart test suite
-  verifying every biological mimic is rejected.
+- [src/lib.rs](file:///C:/dev/epimorph/src/lib.rs) — 17-module tissue state, dual-axis `Evidence`/`Provenance`
+  types, coupled biological feedbacks (inflammation, Hill fibrotic repression, nerve-support blastema decay,
+  perfusion-deficit hypoxia, replication-stress instability, SASP feedback), and the Goodhart-gated executor.
+- [src/program.rs](file:///C:/dev/epimorph/src/program.rs) — The cited, dual-provenance six-stage reference program.
+- [src/signature.rs](file:///C:/dev/epimorph/src/signature.rs) — Transcriptional HGNC gene-panel auditor with
+  strict coverage checks, cell-cycle confounder detection, mean + peak-gene exclusions, pathway breadth floors,
+  either-sex maturation axes, and spatial-gradient checks.
+- [src/orthologs.rs](file:///C:/dev/epimorph/src/orthologs.rs) — Explicit Mouse→Human ortholog registry
+  (`OneToOne`, `FunctionalHomolog` for `Cxcl1`/`Cxcl2` → `CXCL8`, `DivergentWarning` for `Fgf8`).
+- [src/normalize.rs](file:///C:/dev/epimorph/src/normalize.rs) — Scale-invariant normalization (`pre-scaled`,
+  `raw-counts` with background-gene guard, `log2-cpm`) + matched-baseline `log2FC`.
+- [src/matrix.rs](file:///C:/dev/epimorph/src/matrix.rs) — Single- and multi-sample CSV/TSV reader (UTF-8 BOM
+  safe, explicit duplicate-gene collision aggregation + warnings).
+- [src/main.rs](file:///C:/dev/epimorph/src/main.rs) — CLI (`simulate`, `audit`, `provenance`).
+- [tests/program.rs](file:///C:/dev/epimorph/tests/program.rs) & [tests/phase1.rs](file:///C:/dev/epimorph/tests/phase1.rs) —
+  38 integration, bioinformatics, CLI, and red-team Goodhart tests.
 
 ```bash
-cargo run
+cargo run -- simulate
+cargo run -- audit fixtures/synthetic/mouse_blastema_benchmark.tsv --stage blastema --species mouse --scale raw-counts --baseline uninjured_stump
+cargo run -- provenance
 cargo test
 ```
 
