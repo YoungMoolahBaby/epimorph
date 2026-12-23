@@ -33,8 +33,10 @@ with the regenerating vertebrate limb.
   bioinformatics validation protocol.
 - [docs/open-problems.md](file:///C:/dev/epimorph/docs/open-problems.md) — Ranked biological and bioinformatics
   bottlenecks.
-- [docs/roadmap.md](file:///C:/dev/epimorph/docs/roadmap.md) — Phased build plan and specifications (Phases 0–5),
-  each with an explicit Goodhart gate.
+- [docs/cross-species.md](file:///C:/dev/epimorph/docs/cross-species.md) — Comparative regenerative gap ledger
+  across Axolotl → *Acomys* → *Mus* → Adult Human with falsifiable milestones.
+- [docs/roadmap.md](file:///C:/dev/epimorph/docs/roadmap.md) — Phased build plan and specifications (Phases 0–5,
+  all implemented and Goodhart-gated).
 
 ## The Goodhart-gated program
 
@@ -71,18 +73,18 @@ A dependency-free Rust crate:
 - [src/paracrine.rs](file:///C:/dev/epimorph/src/paracrine.rs) — Multi-compartment directed ligand→receptor
   paracrine verifier across Stages 1–4 (rejects deaf-receiver and wrong-compartment autocrine mimics).
 - [src/sweep.rs](file:///C:/dev/epimorph/src/sweep.rs) — Deterministic SplitMix64 Latin-Hypercube safety-envelope
-  sweep & global Spearman sensitivity engine (catches point-tuned fragile trajectories).
+  sweep & global Spearman sensitivity engine across 15 uncertain axes (catches point-tuned fragile trajectories).
+- [src/gaps.rs](file:///C:/dev/epimorph/src/gaps.rs) — Machine-verifiable cross-species regenerative gap ledger
+  (`Axolotl → Acomys → Mus → Adult Human`) enforcing `R9` consistency against simulator hypothesis debt.
 - [src/orthologs.rs](file:///C:/dev/epimorph/src/orthologs.rs) — Explicit Mouse→Human ortholog registry
   (`OneToOne`, `FunctionalHomolog` for `Cxcl1`/`Cxcl2` → `CXCL8`, `DivergentWarning` for `Fgf8`).
 - [src/normalize.rs](file:///C:/dev/epimorph/src/normalize.rs) — Scale-invariant normalization (`pre-scaled`,
   `raw-counts` with background-gene and library-size guards, `log2-cpm`) + matched-baseline `log2FC`.
 - [src/matrix.rs](file:///C:/dev/epimorph/src/matrix.rs) — Single- and multi-sample CSV/TSV reader (UTF-8 BOM
   and R-quoted CSV safe, case-insensitive duplicate-gene collision aggregation + warnings).
-- [src/main.rs](file:///C:/dev/epimorph/src/main.rs) — CLI (`simulate`, `sweep`, `audit`, `spatial`, `paracrine`, `provenance`).
-- [tests/program.rs](file:///C:/dev/epimorph/tests/program.rs), [tests/phase1.rs](file:///C:/dev/epimorph/tests/phase1.rs),
-  [tests/phase2.rs](file:///C:/dev/epimorph/tests/phase2.rs), [tests/phase3.rs](file:///C:/dev/epimorph/tests/phase3.rs),
-  & [tests/phase4.rs](file:///C:/dev/epimorph/tests/phase4.rs) — 63 integration, bioinformatics, spatial, paracrine,
-  envelope-sweep, CLI, and red-team Goodhart tests.
+- [src/main.rs](file:///C:/dev/epimorph/src/main.rs) — CLI (`simulate`, `sweep`, `audit`, `spatial`, `paracrine`, `gaps`, `provenance`).
+- [tests/program.rs](file:///C:/dev/epimorph/tests/program.rs) & `tests/phase1..5.rs` — 66 integration,
+  bioinformatics, spatial, paracrine, envelope-sweep, gap-ledger, CLI, and red-team Goodhart tests.
 
 ```bash
 cargo run -- simulate
@@ -90,6 +92,7 @@ cargo run -- sweep --samples 200 --uncertainty 0.25
 cargo run -- audit fixtures/synthetic/mouse_blastema_benchmark.tsv --stage blastema --species mouse --scale raw-counts --baseline uninjured_stump --regulons --chromatin fixtures/synthetic/mouse_blastema_chromatin.tsv
 cargo run -- spatial fixtures/synthetic/stage3_spatial_grid.tsv
 cargo run -- paracrine fixtures/synthetic/compartment_paracrine_matrix.tsv --stage blastema
+cargo run -- gaps
 cargo run -- provenance
 cargo test
 ```

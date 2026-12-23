@@ -136,7 +136,7 @@ remaining `[hypothesis]` uncertainties.
 
 ---
 
-## Phase 5 — Cross-Species Regenerative Gap Ledger (Axolotl → Mouse → Human)
+## Phase 5 — Cross-Species Regenerative Gap Ledger (Axolotl → Mouse → Human) *(Complete — see [phase5-spec.md](file:///C:/dev/epimorph/docs/phase5-spec.md) & [cross-species.md](file:///C:/dev/epimorph/docs/cross-species.md))*
 
 **Goal:** Maintain a machine-readable, cited comparative ledger documenting exactly which regulatory edges are
 conserved, attenuated, or epigenetically locked in adult human tissue.

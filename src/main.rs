@@ -7,6 +7,7 @@ use epimorph::chromatin::{
     evaluate_stage_chromatin, parse_chromatin_matrix, ChromatinProfile, ChromatinVerdict,
     ALL_CHROMATIN_REGIONS,
 };
+use epimorph::gaps::{adult_human_blockers, CROSS_SPECIES_LEDGER};
 use epimorph::matrix::{parse_matrix, CollisionPolicy};
 use epimorph::normalize::{
     normalize_mapped_sample, panel_mean_log2fc, InputScale, CLASS_SATURATION_SPECS,
@@ -38,6 +39,7 @@ USAGE:
   epimorph audit <file.tsv|csv> --stage <stage> [OPTIONS]
   epimorph spatial <spots.tsv|csv> [--format table|json]
   epimorph paracrine <compartments.tsv|csv> --stage <wound|blastema|patterning|outgrowth> [OPTIONS]
+  epimorph gaps [--stage <0..6>] [--blockers-only] [--format table|json]
   epimorph provenance
 
 AUDIT OPTIONS:
@@ -1250,6 +1252,120 @@ fn cmd_sweep(args: &[String]) -> i32 {
     }
 }
 
+fn cmd_gaps(args: &[String]) -> i32 {
+    let mut stage_filter: Option<u8> = None;
+    let mut blockers_only = false;
+    let mut format = "table".to_string();
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--stage" => {
+                i += 1;
+                if i >= args.len() {
+                    eprintln!("error: --stage requires an integer 0..=6");
+                    return 1;
+                }
+                match args[i].parse::<u8>() {
+                    Ok(v) if v <= 6 => stage_filter = Some(v),
+                    _ => {
+                        eprintln!("error: --stage must be an integer 0..=6");
+                        return 1;
+                    }
+                }
+            }
+            "--blockers-only" => blockers_only = true,
+            "--format" => {
+                i += 1;
+                if i >= args.len() {
+                    eprintln!("error: --format requires 'table' or 'json'");
+                    return 1;
+                }
+                format = args[i].to_ascii_lowercase();
+                if format != "table" && format != "json" {
+                    eprintln!("error: unsupported --format '{}'", format);
+                    return 1;
+                }
+            }
+            "-h" | "--help" => {
+                print_usage();
+                return 0;
+            }
+            other => {
+                eprintln!("error: unknown gaps argument '{}'", other);
+                return 1;
+            }
+        }
+        i += 1;
+    }
+
+    let entries: Vec<_> = CROSS_SPECIES_LEDGER
+        .iter()
+        .filter(|g| stage_filter.map_or(true, |st| g.stage == st))
+        .filter(|g| !blockers_only || g.adult_human.is_adult_human_blocker())
+        .collect();
+
+    if format == "json" {
+        println!("{{");
+        println!("  \"total_entries\": {},", entries.len());
+        println!("  \"adult_human_blockers\": {},", adult_human_blockers().len());
+        println!("  \"entries\": [");
+        for (idx, g) in entries.iter().enumerate() {
+            let comma = if idx + 1 < entries.len() { "," } else { "" };
+            let vers: Vec<String> = g
+                .verifiers
+                .iter()
+                .map(|v| format!("\"{}\"", json_escape(v)))
+                .collect();
+            println!(
+                "    {{\"id\": \"{}\", \"stage\": {}, \"capability\": \"{}\", \"axolotl\": \"{}\", \"acomys\": \"{}\", \"mus\": \"{}\", \"adult_human\": \"{}\", \"blocker\": {}, \"citations\": \"{}\", \"verifiers\": [{}], \"goodhart_risk\": \"{}\", \"milestone\": \"{}\"}}{}",
+                g.id,
+                g.stage,
+                json_escape(g.capability),
+                g.axolotl.label(),
+                g.acomys.label(),
+                g.mus.label(),
+                g.adult_human.label(),
+                g.adult_human.is_adult_human_blocker(),
+                json_escape(g.citations),
+                vers.join(", "),
+                json_escape(g.goodhart_risk),
+                json_escape(g.falsifiable_milestone),
+                comma
+            );
+        }
+        println!("  ]");
+        println!("}}");
+    } else {
+        println!(
+            "=== Cross-Species Regenerative Gap Ledger (entries={}, adult-human blockers={}/{}) ===\n",
+            entries.len(),
+            adult_human_blockers().len(),
+            CROSS_SPECIES_LEDGER.len()
+        );
+        println!(
+            "{:<5} {:<44} {:<13} {:<13} {:<16} {:<16}",
+            "stg", "capability", "axolotl", "acomys", "mus", "adult_human"
+        );
+        for g in &entries {
+            let stg = if g.stage == 0 {
+                "all".to_string()
+            } else {
+                g.stage.to_string()
+            };
+            println!(
+                "{:<5} {:<44} {:<13} {:<13} {:<16} {:<16}",
+                stg,
+                g.capability,
+                g.axolotl.label(),
+                g.acomys.label(),
+                g.mus.label(),
+                g.adult_human.label()
+            );
+        }
+    }
+    0
+}
+
 fn main() {
     let args: Vec<String> = env::args().skip(1).collect();
     let code = match args.first().map(String::as_str) {
@@ -1258,6 +1374,7 @@ fn main() {
         Some("audit") => cmd_audit(&args[1..]),
         Some("spatial") => cmd_spatial(&args[1..]),
         Some("paracrine") => cmd_paracrine(&args[1..]),
+        Some("gaps") => cmd_gaps(&args[1..]),
         Some("provenance") => cmd_provenance(),
         Some("-h") | Some("--help") | Some("help") => {
             print_usage();

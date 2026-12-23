@@ -42,7 +42,7 @@ impl SplitMix64 {
     }
 }
 
-/// The 14 uncertain `[hypothesis]` kinetic and coupling parameter axes swept in `run_sweep`.
+/// The 15 uncertain `[hypothesis]` kinetic, coupling, and stump-variability axes swept in `run_sweep`.
 pub const SWEEP_PARAMS: &[&str] = &[
     "s1_fibrosis_clearance",
     "s1_wound_epidermis_rate",
@@ -58,6 +58,7 @@ pub const SWEEP_PARAMS: &[&str] = &[
     "coupling_replication_stress",
     "coupling_fibrosis_repression",
     "coupling_hypoxia_decay",
+    "stump_innervation",
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -265,7 +266,9 @@ pub fn run_sweep(base_program: &Program, start: Tissue, config: SweepConfig) -> 
 
     for (row_idx, mults) in lhs.iter().enumerate() {
         let perturbed = apply_multipliers(base_program, mults);
-        let r = run(&perturbed, start);
+        let mut perturbed_start = start;
+        perturbed_start.set(Var::Innervation, start.get(Var::Innervation) * mults[14]);
+        let r = run(&perturbed, perturbed_start);
         g_inst_vals.push(r.end.get(Var::GenomicInstability));
 
         match r.result {

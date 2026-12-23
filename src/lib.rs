@@ -8,6 +8,7 @@
 //! qualitative mechanism citations.
 
 pub mod chromatin;
+pub mod gaps;
 pub mod matrix;
 pub mod normalize;
 pub mod orthologs;
