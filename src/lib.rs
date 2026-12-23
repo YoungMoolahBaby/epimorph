@@ -1,15 +1,16 @@
-//! A Goodhart-gated, evidence-typed molecular GRN executor and bioinformatics signature engine
+//! A Goodhart-gated, dual-provenance molecular GRN executor and bioinformatics signature engine
 //! for staged organ regeneration.
 //!
 //! Each biological variable represents a distinct molecular or physiological state module (see `docs/grn.md`).
 //! Every stage separates directly controlled exit proxies (`exit_proxies`) from orthogonal holdout audits
-//! (`holdout_audits`, requirement `R8` in `docs/goodhart.md`), and every parameter/edge carries an explicit
-//! `Evidence` provenance tag (requirement `R9`).
+//! (`holdout_audits`, requirement `R8` in `docs/goodhart.md`), and every parameter/edge carries dual-axis
+//! provenance (`mechanism` vs. `quantification`, requirement `R9`) so hypothesized rates never hide behind
+//! qualitative mechanism citations.
 
 pub mod program;
 pub mod signature;
 
-/// Empirical support level for any biological claim, regulatory edge, or parameter (`R9`).
+/// Empirical support level for a biological mechanism or quantitative parameter (`R9`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Evidence {
     /// Observed directly in humans.
@@ -33,29 +34,31 @@ impl Evidence {
     }
 }
 
-/// Citation and evidence tag attached to model edges, interventions, and audits.
+/// Dual-axis provenance (`R9`): separates qualitative biological support (`mechanism`)
+/// from empirical calibration of the exact numeric rate or threshold (`quantification`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Provenance {
-    pub evidence: Evidence,
+    pub mechanism: Evidence,
+    pub quantification: Evidence,
     pub citation: &'static str,
 }
 
 impl Provenance {
-    pub const fn new(evidence: Evidence, citation: &'static str) -> Self {
-        Self { evidence, citation }
+    pub const fn new(mechanism: Evidence, quantification: Evidence, citation: &'static str) -> Self {
+        Self { mechanism, quantification, citation }
     }
 }
 
-/// Summary of empirical vs. hypothesized components in a program (meta-Goodhart honesty check).
+/// Counts of components by evidence level along a single provenance axis.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct EvidenceSummary {
+pub struct EvidenceCounts {
     pub human: usize,
     pub mammal: usize,
     pub vertebrate: usize,
     pub hypothesis: usize,
 }
 
-impl EvidenceSummary {
+impl EvidenceCounts {
     fn record(&mut self, e: Evidence) {
         match e {
             Evidence::Human => self.human += 1,
@@ -70,18 +73,36 @@ impl EvidenceSummary {
     }
 }
 
-/// One measurable molecular or physiological state module at the site, each normalized in `0.0..=1.0`.
+/// Dual-axis summary of mechanism evidence vs. quantitative calibration (anti-meta-Goodhart check).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct EvidenceSummary {
+    pub mechanism: EvidenceCounts,
+    pub quantification: EvidenceCounts,
+}
+
+impl EvidenceSummary {
+    fn record(&mut self, p: Provenance) {
+        self.mechanism.record(p.mechanism);
+        self.quantification.record(p.quantification);
+    }
+}
+
+/// One measurable molecular or physiological state module at the site, normalized in `0.0..=1.0`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Var {
-    /// Fibrotic attractor activity (EN1 / YAP1 / TGFB1 / ACTA2 / COL1A1).
+    /// Fibrotic attractor transcriptional output (EN1 / TGFB1 / ACTA2 / COL1A1 / CCN2 / SERPINE1).
     Fibrosis,
-    /// Signaling wound epidermis activity (KRT17 / TP63 / DLX5 / WNT5A).
+    /// Chronic pro-inflammatory wound signaling (TNF / IL1B / NOS2 / CXCL1).
+    ChronicInflammation,
+    /// Reparative macrophage niche required for blastema coordination (MRC1 / ARG1 / IL10 / TGFB3).
+    ProRegenerativeImmune,
+    /// Signaling wound epidermis activity (KRT17 / TP63 / DLX5 / MMP9).
     WoundEpidermis,
     /// Normoxic living tissue integrity (low = ulceration, ischemia, or necrosis).
     Viability,
     /// Nerve + Schwann-cell paracrine supply (NRG1 / PDGFA / OSM / axon density).
     Innervation,
-    /// Lineage-restricted blastema progenitor state (PRRX1 / MSX1 / MSX2 / PDGFRA / LEF1).
+    /// Lineage-restricted blastema progenitor state (PRRX1 / MSX1 / MSX2 / PDGFRA / LEF1 / AXIN2).
     Blastema,
     /// Unwanted full-pluripotency / teratoma escape (POU5F1 / NANOG / LIN28A / DNMT3B).
     Pluripotency,
@@ -95,9 +116,9 @@ pub enum Var {
     VascularPerfusion,
     /// Tissue size relative to the genome-specified adult target.
     Size,
-    /// Local hormone-driven adult transcriptional maturation (AR / SRD5A2 / MAFB / IGF1).
+    /// Local sex-hormone-driven adult transcriptional maturation (AR/MAFB or ESR1/ESR2 + IGF1).
     HormonalMaturation,
-    /// Cell-cycle activity (MKI67 / TOP2A / CDK1).
+    /// Cell-cycle activity (MKI67 / TOP2A / CDK1 / PCNA / BIRC5).
     Proliferation,
     /// Pathological cellular senescence + SASP (CDKN2A / IL6 / CXCL8 / MMP3).
     SenescenceSasp,
@@ -105,18 +126,21 @@ pub enum Var {
     GenomicInstability,
 }
 
-const VARS: usize = 15;
+const VARS: usize = 17;
 
 /// The molecular and physiological state of the regenerating site.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Tissue([f64; VARS]);
 
 impl Tissue {
-    /// A fresh adult stump: active fibrotic signaling, disrupted epidermis, viable perfused proximal tissue,
-    /// partial nerve supply, intact somatic lineage fidelity, and low adult baseline proliferation.
+    /// A fresh adult stump: active scarring and acute inflammation, low reparative polarization,
+    /// disrupted epidermis, viable perfused proximal tissue, partial nerve supply, intact somatic
+    /// lineage fidelity, and low adult baseline proliferation.
     pub fn stump() -> Self {
         let mut t = Tissue([0.0; VARS]);
         t.set(Var::Fibrosis, 0.60);
+        t.set(Var::ChronicInflammation, 0.55);
+        t.set(Var::ProRegenerativeImmune, 0.15);
         t.set(Var::WoundEpidermis, 0.15);
         t.set(Var::Viability, 0.90);
         t.set(Var::Innervation, 0.40);
@@ -170,14 +194,30 @@ pub struct HoldoutAudit {
     pub provenance: Provenance,
 }
 
-/// A stage intervention pushing a target variable toward an attractor at a per-day rate.
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// A stage intervention pushing a target variable toward an attractor at a per-day rate,
+/// optionally gated by biological prerequisite variables (`requires`).
+#[derive(Clone, Debug, PartialEq)]
 pub struct Effect {
     pub var: Var,
     pub toward: f64,
     /// Per-day relaxation rate (day^-1).
     pub rate_per_day: f64,
+    /// Biological drivers required for this intervention to act; if a driver falls below its
+    /// reference level, the effective rate scales down linearly to zero.
+    pub requires: Vec<(Var, f64)>,
     pub provenance: Provenance,
+}
+
+impl Effect {
+    fn gate_factor(&self, prev: &Tissue) -> f64 {
+        let mut factor = 1.0;
+        for &(req_var, min_val) in &self.requires {
+            if min_val > 0.0 {
+                factor *= (prev.get(req_var) / min_val).clamp(0.0, 1.0);
+            }
+        }
+        factor
+    }
 }
 
 /// Endogenous biological feedback active on every day of every stage.
@@ -189,6 +229,22 @@ pub enum Coupling {
         target: Var,
         half_max: f64,
         hill_n: f64,
+        strength: f64,
+        provenance: Provenance,
+    },
+    /// Chronic pro-inflammatory milieu drives fibrotic remodeling and erodes viability.
+    InflammationFeedback {
+        threshold: f64,
+        fibrosis_rate: f64,
+        viability_decay: f64,
+        provenance: Provenance,
+    },
+    /// Continuous trophic support requirement: when `support < min_support`, `target` regresses
+    /// (e.g., denervation causes blastema regression mid-stage).
+    SupportDeficitDecay {
+        support: Var,
+        target: Var,
+        min_support: f64,
         strength: f64,
         provenance: Provenance,
     },
@@ -223,6 +279,8 @@ impl Coupling {
     pub fn provenance(&self) -> Provenance {
         match *self {
             Coupling::HillRepression { provenance, .. }
+            | Coupling::InflammationFeedback { provenance, .. }
+            | Coupling::SupportDeficitDecay { provenance, .. }
             | Coupling::SupplyDeficitDecay { provenance, .. }
             | Coupling::ReplicationStress { provenance, .. }
             | Coupling::SaspFeedback { provenance, .. } => provenance,
@@ -238,6 +296,20 @@ impl Coupling {
                     let kn = half_max.powf(hill_n);
                     let frac = sn / (sn + kn);
                     next.add(target, -strength * frac * prev.get(target) * dt_days);
+                }
+            }
+            Coupling::InflammationFeedback { threshold, fibrosis_rate, viability_decay, .. } => {
+                let excess = (prev.get(Var::ChronicInflammation) - threshold).max(0.0);
+                if excess > 0.0 {
+                    next.add(Var::Fibrosis, fibrosis_rate * excess * dt_days);
+                    next.add(Var::Viability, -viability_decay * excess * dt_days);
+                }
+            }
+            Coupling::SupportDeficitDecay { support, target, min_support, strength, .. } => {
+                let sup = prev.get(support);
+                if sup < min_support && min_support > 0.0 {
+                    let deficit_frac = (min_support - sup) / min_support;
+                    next.add(target, -strength * deficit_frac * prev.get(target) * dt_days);
                 }
             }
             Coupling::SupplyDeficitDecay { demand, supply, target, margin, strength, .. } => {
@@ -285,8 +357,8 @@ pub struct Stage {
     pub holdout_audits: Vec<HoldoutAudit>,
     /// Maximum days allowed in this stage.
     pub max_days: u32,
-    /// Maximum consecutive days that `exit_proxies` may hold while any `holdout_audit` fails
-    /// before triggering `Failure::Goodharted`.
+    /// Maximum cumulative days in this stage that `exit_proxies` may hold while any `holdout_audit`
+    /// fails before triggering `Failure::Goodharted` (prevents oscillating-proxy resets).
     pub audit_grace_days: u32,
 }
 
@@ -295,25 +367,25 @@ pub struct Program {
     pub stages: Vec<Stage>,
     /// Endogenous biological couplings active on every day of every stage.
     pub couplings: Vec<Coupling>,
-    /// Global safety invariants checked after every day of every stage (`R7`).
+    /// Global safety invariants checked from Day 0 and after every simulated day (`R7`).
     pub invariants: Vec<Cond>,
     /// Completion conditions checked after the final stage (`R6`, `R8`).
     pub done: Vec<Cond>,
 }
 
 impl Program {
-    /// Summarizes how many model components are backed by empirical evidence vs. hypothesized.
+    /// Summarizes dual-axis mechanism evidence vs. quantitative calibration across the program.
     pub fn evidence_summary(&self) -> EvidenceSummary {
         let mut s = EvidenceSummary::default();
         for c in &self.couplings {
-            s.record(c.provenance().evidence);
+            s.record(c.provenance());
         }
         for stage in &self.stages {
             for e in &stage.effects {
-                s.record(e.provenance.evidence);
+                s.record(e.provenance);
             }
             for a in &stage.holdout_audits {
-                s.record(a.provenance.evidence);
+                s.record(a.provenance);
             }
         }
         s
@@ -333,7 +405,7 @@ pub enum Failure {
     },
     /// Control proxies did not reach their exit threshold within the stage day budget.
     Stalled { stage: &'static str },
-    /// A global safety invariant was violated; the program aborted (`R7`).
+    /// A global safety invariant was violated (including on Day 0); the program aborted (`R7`).
     Aborted { stage: &'static str, violated: Cond },
     /// Every stage ran but the end state does not meet the completion conditions.
     Incomplete { unmet: Cond },
@@ -382,15 +454,24 @@ pub fn run(program: &Program, start: Tissue) -> Run {
         result: Err(f),
     };
 
+    // Day-0 global safety invariant check: pathological initial states must abort immediately.
+    if let Some(violated) = first_unmet(&program.invariants, &t) {
+        return fail(trace, cumulative_days, t, Failure::Aborted { stage: "initial_state", violated });
+    }
+
     for stage in &program.stages {
         if let Some(unmet) = first_unmet(&stage.entry, &t) {
             return fail(trace, cumulative_days, t, Failure::Blocked { stage: stage.name, unmet });
         }
 
         let mut days: u32 = 0;
-        let mut proxy_only_days: u32 = 0;
+        let mut cumulative_proxy_only_days: u32 = 0;
 
         loop {
+            if let Some(violated) = first_unmet(&program.invariants, &t) {
+                return fail(trace, cumulative_days, t, Failure::Aborted { stage: stage.name, violated });
+            }
+
             let proxies_ok = first_unmet(&stage.exit_proxies, &t).is_none();
             let failed_audit = first_failed_audit(&stage.holdout_audits, &t);
 
@@ -400,7 +481,7 @@ pub fn run(program: &Program, start: Tissue) -> Run {
 
             if proxies_ok {
                 if let Some(audit) = failed_audit {
-                    if proxy_only_days >= stage.audit_grace_days || days >= stage.max_days {
+                    if cumulative_proxy_only_days >= stage.audit_grace_days || days >= stage.max_days {
                         return fail(
                             trace,
                             cumulative_days,
@@ -412,20 +493,20 @@ pub fn run(program: &Program, start: Tissue) -> Run {
                             },
                         );
                     }
-                    proxy_only_days += 1;
+                    cumulative_proxy_only_days += 1;
                 }
-            } else {
-                proxy_only_days = 0;
-                if days >= stage.max_days {
-                    return fail(trace, cumulative_days, t, Failure::Stalled { stage: stage.name });
-                }
+            } else if days >= stage.max_days {
+                return fail(trace, cumulative_days, t, Failure::Stalled { stage: stage.name });
             }
 
             let prev = t;
-            // Apply stage interventions
+            // Apply biologically gated stage interventions
             for e in &stage.effects {
-                let x = prev.get(e.var);
-                t.set(e.var, x + (e.toward - x) * e.rate_per_day * dt_days);
+                let gate = e.gate_factor(&prev);
+                if gate > 0.0 {
+                    let x = prev.get(e.var);
+                    t.set(e.var, x + (e.toward - x) * e.rate_per_day * gate * dt_days);
+                }
             }
             // Apply endogenous biological couplings
             for c in &program.couplings {

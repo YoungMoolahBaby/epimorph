@@ -1,4 +1,7 @@
-use epimorph::signature::{evaluate_stage_signature, ExpressionProfile, StageGate};
+use epimorph::signature::{
+    evaluate_stage_signature, ExpressionProfile, StageGate, FIBROSIS_EXCLUSION, HYPOXIA_NECROSIS_EXCLUSION,
+    ONCOGENIC_EMT_EXCLUSION, PLURIPOTENCY_EXCLUSION,
+};
 use epimorph::{program, run, Tissue, Var};
 
 fn main() {
@@ -7,7 +10,7 @@ fn main() {
 
     println!(
         "{:<18} {:>4} {:>5}  {:>5} {:>5} {:>5} {:>5} {:>5} {:>5} {:>5} {:>5} {:>5} {:>6}",
-        "stage", "days", "total", "fibr", "w.epi", "blast", "polar", "vasc", "nerv", "size", "prol", "sasp", "g.inst"
+        "stage", "days", "total", "fibr", "m2im", "w.epi", "blast", "polar", "vasc", "nerv", "size", "prol", "g.inst"
     );
     for rec in &r.trace {
         let t = &rec.after;
@@ -17,6 +20,7 @@ fn main() {
             rec.days,
             rec.cumulative_days,
             t.get(Var::Fibrosis),
+            t.get(Var::ProRegenerativeImmune),
             t.get(Var::WoundEpidermis),
             t.get(Var::Blastema),
             t.get(Var::PositionalPolarity),
@@ -24,37 +28,44 @@ fn main() {
             t.get(Var::Innervation),
             t.get(Var::Size),
             t.get(Var::Proliferation),
-            t.get(Var::SenescenceSasp),
             t.get(Var::GenomicInstability),
         );
     }
 
-    let ev = r.evidence;
+    let m = r.evidence.mechanism;
+    let q = r.evidence.quantification;
     println!(
-        "\nprovenance audit (R9): total={} | [human]={} [mammal]={} [vertebrate]={} [hypothesis]={}",
-        ev.total(),
-        ev.human,
-        ev.mammal,
-        ev.vertebrate,
-        ev.hypothesis
+        "\ndual-axis provenance audit (R9): components={}\n  mechanism      : [human]={} [mammal]={} [vertebrate]={} [hypothesis]={}\n  quantification : [human]={} [mammal]={} [vertebrate]={} [hypothesis]={}",
+        m.total(),
+        m.human,
+        m.mammal,
+        m.vertebrate,
+        m.hypothesis,
+        q.human,
+        q.mammal,
+        q.vertebrate,
+        q.hypothesis
     );
 
-    // Quick bioinformatics Goodhart demonstration: a cell-cycle-driven tumor transcriptome
-    // achieves a high naive blastema score but is caught by cell-cycle regression.
-    let sarcoma_mimic = ExpressionProfile::new().with_genes(&[
-        ("MKI67", 0.98),
-        ("TOP2A", 0.96),
-        ("CDK1", 0.95),
-        ("PCNA", 0.94),
-        ("BIRC5", 0.92),
-        ("PRRX1", 0.50),
-        ("MSX1", 0.35),
-        ("MSX2", 0.25),
-        ("PDGFRA", 0.50),
-        ("LEF1", 0.20),
-        ("AXIN2", 0.20),
-        ("MYC", 0.85),
-    ]);
+    // Live bioinformatics Goodhart check: sarcoma profile with full panel coverage.
+    let sarcoma_mimic = ExpressionProfile::new()
+        .with_panel(&FIBROSIS_EXCLUSION, 0.10)
+        .with_panel(&PLURIPOTENCY_EXCLUSION, 0.01)
+        .with_panel(&ONCOGENIC_EMT_EXCLUSION, 0.20)
+        .with_panel(&HYPOXIA_NECROSIS_EXCLUSION, 0.10)
+        .with_genes(&[
+            ("MKI67", 0.98),
+            ("TOP2A", 0.96),
+            ("CDK1", 0.95),
+            ("PCNA", 0.94),
+            ("BIRC5", 0.92),
+            ("PRRX1", 0.50),
+            ("MSX1", 0.35),
+            ("MSX2", 0.25),
+            ("PDGFRA", 0.50),
+            ("LEF1", 0.20),
+            ("AXIN2", 0.20),
+        ]);
     let audit = evaluate_stage_signature(StageGate::Blastema, &sarcoma_mimic);
     println!(
         "goodhart bioinfo check (sarcoma mimic @ blastema): naive={:.2}, cc_regressed_id={:.2}, cc={:.2} => {:?}",

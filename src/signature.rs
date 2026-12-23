@@ -1,17 +1,18 @@
 //! Bioinformatics gene-signature and Goodhart-confounding evaluator (`R8`, `R9`).
 //!
-//! Evaluates normalized gene-expression profiles (HGNC symbols in `0.0..=1.0`, e.g., scaled pseudobulk
-//! scRNA-seq or TF regulon activity scores) against stage-specific molecular gates while explicitly
-//! defending against:
-//! 1. Cell-cycle confounder hijack (tumors / hyperproliferating lines gaming blastema scores via MKI67/TOP2A).
-//! 2. Exclusion / safety counter-signatures (pluripotency, oncogenic EMT, fibrosis, hypoxia, SASP senescence).
-//! 3. Bulk-mean spatial averaging (uniform SHH/HOXA13 expression lacking spatial gradient polarity).
+//! Uses strictly **transcriptional** RNA-seq readouts (avoiding post-translationally gated proteins
+//! like raw `YAP1`, `LATS1`/`LATS2`, `TP53`, or zymogen `CASP3` mRNA) and defends against:
+//! 1. Silent-zero missing genes (strict panel coverage enforcement).
+//! 2. Cell-cycle confounder hijack (tumors/sarcomas gaming blastema scores via MKI67/TOP2A/CDK1).
+//! 3. Exclusion dilution (enforcing BOTH panel mean ceiling AND single-gene spike ceiling).
+//! 4. Partial-pathway averaging (enforcing BOTH identity mean AND active-gene breadth).
+//! 5. Spatial averaging (enforcing orthogonal spatial gradient polarity for Stage 3 patterning).
 
 use std::collections::BTreeMap;
 
 use crate::{Evidence, Provenance};
 
-/// A named panel of HGNC gene symbols with empirical provenance.
+/// A named panel of HGNC transcriptional gene symbols with dual-axis provenance.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GenePanel {
     pub name: &'static str,
@@ -23,69 +24,101 @@ pub struct GenePanel {
 pub const CELL_CYCLE_CONFOUNDERS: GenePanel = GenePanel {
     name: "cell_cycle_confounders",
     genes: &["MKI67", "TOP2A", "CDK1", "PCNA", "BIRC5"],
-    provenance: Provenance::new(Evidence::Human, "canonical_cell_cycle"),
+    provenance: Provenance::new(Evidence::Human, Evidence::Hypothesis, "canonical_cell_cycle"),
 };
 
+/// Signaling wound epidermis transcriptional program.
 pub const PERMISSIVE_WOUND_IDENTITY: GenePanel = GenePanel {
-    name: "permissive_wound_identity",
-    genes: &["KRT17", "TP63", "DLX5", "TGFB3", "MMP9", "MRC1"],
-    provenance: Provenance::new(Evidence::Mammal, "tomasso_acomys"),
+    name: "permissive_wound_epidermis",
+    genes: &["KRT17", "TP63", "DLX5", "TGFB3", "MMP9"],
+    provenance: Provenance::new(Evidence::Mammal, Evidence::Hypothesis, "tomasso_acomys"),
 };
 
+/// Reparative macrophage niche required to coordinate blastema induction (rules out immune ablation).
+pub const REPARATIVE_MACROPHAGE_IDENTITY: GenePanel = GenePanel {
+    name: "reparative_macrophage_niche",
+    genes: &["MRC1", "ARG1", "IL10", "TGFB3"],
+    provenance: Provenance::new(Evidence::Mammal, Evidence::Hypothesis, "simkin2017;godwin2013;tomasso_acomys"),
+};
+
+/// Transcriptional outputs of fibrotic EN1 / nuclear-YAP / TGFB1 signaling (uses CCN2 instead of raw YAP1 mRNA).
 pub const FIBROSIS_EXCLUSION: GenePanel = GenePanel {
-    name: "fibrosis_en1_yap",
-    genes: &["EN1", "YAP1", "TGFB1", "ACTA2", "COL1A1", "CCN2"],
-    provenance: Provenance::new(Evidence::Mammal, "mascharak2021"),
+    name: "fibrosis_en1_tgfb_yap_targets",
+    genes: &["EN1", "TGFB1", "ACTA2", "COL1A1", "CCN2", "SERPINE1", "POSTN"],
+    provenance: Provenance::new(Evidence::Mammal, Evidence::Hypothesis, "mascharak2021"),
 };
 
-/// Cell-cycle-independent mesenchymal blastema regulon markers.
+pub const CHRONIC_INFLAMMATION_EXCLUSION: GenePanel = GenePanel {
+    name: "chronic_inflammation",
+    genes: &["TNF", "IL1B", "NOS2", "CXCL1"],
+    provenance: Provenance::new(Evidence::Mammal, Evidence::Hypothesis, "tomasso_acomys"),
+};
+
+/// Cell-cycle-independent mesenchymal blastema regulon + canonical Wnt targets.
 pub const BLASTEMA_IDENTITY: GenePanel = GenePanel {
     name: "blastema_mesenchymal_identity",
     genes: &["PRRX1", "MSX1", "MSX2", "PDGFRA", "LEF1", "AXIN2"],
-    provenance: Provenance::new(Evidence::Mammal, "storer2020;johnson2020;gerber2018"),
+    provenance: Provenance::new(Evidence::Mammal, Evidence::Hypothesis, "storer2020;johnson2020;gerber2018"),
 };
 
 pub const PLURIPOTENCY_EXCLUSION: GenePanel = GenePanel {
     name: "pluripotency_teratoma_escape",
     genes: &["POU5F1", "NANOG", "LIN28A", "DNMT3B"],
-    provenance: Provenance::new(Evidence::Mammal, "ocampo2016"),
+    provenance: Provenance::new(Evidence::Mammal, Evidence::Hypothesis, "ocampo2016"),
 };
 
 pub const ONCOGENIC_EMT_EXCLUSION: GenePanel = GenePanel {
     name: "oncogenic_emt_drift",
     genes: &["MYC", "SNAI1", "TWIST1", "CCND1"],
-    provenance: Provenance::new(Evidence::Human, "oncogenic_guardrail"),
+    provenance: Provenance::new(Evidence::Human, Evidence::Hypothesis, "oncogenic_guardrail"),
 };
 
 pub const PATTERNING_IDENTITY: GenePanel = GenePanel {
     name: "genital_tubercle_patterning",
     genes: &["SHH", "PTCH1", "GLI1", "WNT5A", "HOXA13", "HOXD13"],
-    provenance: Provenance::new(Evidence::Mammal, "cohn2011;rinn2006"),
+    provenance: Provenance::new(Evidence::Mammal, Evidence::Hypothesis, "cohn2011;rinn2006"),
 };
 
-pub const MATURATION_IDENTITY: GenePanel = GenePanel {
-    name: "hormonal_maturation_ar_mafb",
+/// Androgen-directed external genitalia maturation program (either-sex spec support).
+pub const MATURATION_ANDROGEN_IDENTITY: GenePanel = GenePanel {
+    name: "hormonal_maturation_androgen",
     genes: &["AR", "SRD5A2", "MAFB", "IGF1", "IGF1R"],
-    provenance: Provenance::new(Evidence::Mammal, "suzuki2014"),
+    provenance: Provenance::new(Evidence::Human, Evidence::Hypothesis, "cunha2019;suzuki2014"),
 };
 
+/// Estrogen-directed external genitalia maturation program (either-sex spec support).
+pub const MATURATION_ESTROGEN_IDENTITY: GenePanel = GenePanel {
+    name: "hormonal_maturation_estrogen",
+    genes: &["ESR1", "ESR2", "PGR", "IGF1", "IGF1R"],
+    provenance: Provenance::new(Evidence::Human, Evidence::Hypothesis, "cunha2019"),
+};
+
+/// Transcriptional quiescence & Wnt-shutoff targets (avoids post-translational LATS1/LATS2/TP53 raw mRNA).
 pub const TERMINATION_IDENTITY: GenePanel = GenePanel {
-    name: "hippo_p53_homeostasis",
-    genes: &["LATS1", "LATS2", "TP53", "CDKN1A", "DKK1"],
-    provenance: Provenance::new(Evidence::Human, "hippo_p53_homeostasis"),
+    name: "quiescence_wnt_shutoff",
+    genes: &["CDKN1A", "BTG2", "DKK1", "SFRP1", "GADD45A"],
+    provenance: Provenance::new(Evidence::Human, Evidence::Hypothesis, "p53_wnt_quiescence_targets"),
 };
 
 pub const SASP_SENESCENCE_EXCLUSION: GenePanel = GenePanel {
     name: "senescence_sasp",
     genes: &["CDKN2A", "IL6", "CXCL8", "MMP3"],
-    provenance: Provenance::new(Evidence::Human, "sasp_exclusion"),
+    provenance: Provenance::new(Evidence::Human, Evidence::Hypothesis, "sasp_exclusion"),
 };
 
+/// Transcriptional HIF-1a hypoxia + ER-stress/apoptotic targets (avoids zymogen CASP3 mRNA).
 pub const HYPOXIA_NECROSIS_EXCLUSION: GenePanel = GenePanel {
-    name: "hypoxia_necrosis",
-    genes: &["LDHA", "BNIP3", "CASP3"],
-    provenance: Provenance::new(Evidence::Human, "hypoxia_necrosis"),
+    name: "hypoxia_stress_apoptosis",
+    genes: &["LDHA", "BNIP3", "SLC2A1", "DDIT3", "BBC3"],
+    provenance: Provenance::new(Evidence::Human, Evidence::Hypothesis, "hif1a_stress_targets"),
 };
+
+/// Sex-hormone developmental maturation axis (`docs/spec.md`: external genitalia of either sex).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HormonalAxis {
+    Androgen,
+    Estrogen,
+}
 
 /// Which stage gate a transcriptomic profile is being audited against.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -93,7 +126,7 @@ pub enum StageGate {
     PermissiveWound,
     Blastema,
     Patterning,
-    Maturation,
+    Maturation(HormonalAxis),
     Termination,
 }
 
@@ -103,6 +136,27 @@ pub enum StageGate {
 pub struct ExpressionProfile {
     pub genes: BTreeMap<String, f64>,
     pub spatial_polarity: Option<f64>,
+}
+
+/// Measured statistics over a single `GenePanel` (no silent zero-filling for missing genes).
+#[derive(Clone, Debug, PartialEq)]
+pub struct PanelStats {
+    pub panel: &'static str,
+    pub measured: usize,
+    pub total: usize,
+    pub missing: Vec<&'static str>,
+    pub mean: f64,
+    pub max_gene: Option<(&'static str, f64)>,
+}
+
+impl PanelStats {
+    pub fn coverage(&self) -> f64 {
+        if self.total == 0 {
+            1.0
+        } else {
+            (self.measured as f64) / (self.total as f64)
+        }
+    }
 }
 
 impl ExpressionProfile {
@@ -118,6 +172,14 @@ impl ExpressionProfile {
     pub fn with_genes(mut self, pairs: &[(&str, f64)]) -> Self {
         for &(sym, val) in pairs {
             self.genes.insert(sym.to_ascii_uppercase(), val.clamp(0.0, 1.0));
+        }
+        self
+    }
+
+    /// Sets every gene in a panel to the given normalized value (convenient for building reference/baseline profiles).
+    pub fn with_panel(mut self, panel: &GenePanel, value: f64) -> Self {
+        for &g in panel.genes {
+            self.genes.insert(g.to_string(), value.clamp(0.0, 1.0));
         }
         self
     }
@@ -160,35 +222,85 @@ impl ExpressionProfile {
         Ok(profile)
     }
 
-    /// Computes mean expression across a panel (missing genes default to `0.0`).
-    pub fn panel_mean(&self, panel: &GenePanel) -> f64 {
+    /// Computes exact measured statistics over a panel without silently filling missing genes with `0.0`.
+    pub fn panel_stats(&self, panel: &GenePanel) -> PanelStats {
+        let mut sum = 0.0;
+        let mut measured = 0usize;
+        let mut missing = Vec::new();
+        let mut max_gene: Option<(&'static str, f64)> = None;
+
+        for &g in panel.genes {
+            if let Some(&v) = self.genes.get(g) {
+                sum += v;
+                measured += 1;
+                if max_gene.map_or(true, |(_, m)| v > m) {
+                    max_gene = Some((g, v));
+                }
+            } else {
+                missing.push(g);
+            }
+        }
+
+        let mean = if measured > 0 { sum / (measured as f64) } else { 0.0 };
+        PanelStats {
+            panel: panel.name,
+            measured,
+            total: panel.genes.len(),
+            missing,
+            mean,
+            max_gene,
+        }
+    }
+
+    /// Fraction of measured genes in `panel` that are at or above `gene_floor`.
+    pub fn active_fraction(&self, panel: &GenePanel, gene_floor: f64) -> f64 {
         if panel.genes.is_empty() {
             return 0.0;
         }
-        let sum: f64 = panel
+        let active = panel
             .genes
             .iter()
-            .map(|g| self.genes.get(*g).copied().unwrap_or(0.0))
-            .sum();
-        sum / (panel.genes.len() as f64)
+            .filter(|&&g| self.genes.get(g).copied().map_or(false, |v| v >= gene_floor))
+            .count();
+        (active as f64) / (panel.genes.len() as f64)
     }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct CoverageGap {
+    pub panel: &'static str,
+    pub missing_genes: Vec<&'static str>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct ExclusionHit {
     pub panel: &'static str,
-    pub score: f64,
-    pub ceiling: f64,
+    pub mean: f64,
+    pub mean_ceiling: f64,
+    pub peak_gene: &'static str,
+    pub peak_value: f64,
+    pub max_gene_ceiling: f64,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum SignatureVerdict {
     Pass,
+    /// Required identity, confounder, or exclusion genes were omitted (prevents silent-zero gaming).
+    RejectedInsufficientCoverage(Vec<CoverageGap>),
     /// Naive score passed only because cell-cycle genes inflated it while stage identity failed.
     RejectedCellCycleConfounded {
         naive_score: f64,
         identity_score: f64,
         cell_cycle_score: f64,
+    },
+    /// One or more safety/anti-mimic exclusion panels exceeded their mean or single-gene ceiling.
+    RejectedExclusionTriggered(Vec<ExclusionHit>),
+    /// Identity mean passed, but too few genes in the panel are active (partial-pathway mimic).
+    RejectedLowBreadth {
+        panel: &'static str,
+        active_fraction: f64,
+        min_breadth: f64,
+        gene_floor: f64,
     },
     /// Bulk patterning morphogens are elevated, but orthogonal spatial polarity is missing or flat.
     RejectedFlatSpatialGradient {
@@ -196,10 +308,9 @@ pub enum SignatureVerdict {
         spatial_polarity: Option<f64>,
         min_required: f64,
     },
-    /// One or more safety/anti-mimic exclusion panels exceeded their ceiling.
-    RejectedExclusionTriggered(Vec<ExclusionHit>),
     /// Cell-cycle-regressed identity score did not reach threshold.
     RejectedLowIdentity {
+        panel: &'static str,
         identity_score: f64,
         min_required: f64,
     },
@@ -215,101 +326,199 @@ pub struct SignatureAudit {
     pub verdict: SignatureVerdict,
 }
 
-fn check_exclusions(profile: &ExpressionProfile, rules: &[(&GenePanel, f64)]) -> Vec<ExclusionHit> {
-    let mut hits = Vec::new();
-    for &(panel, ceiling) in rules {
-        let score = profile.panel_mean(panel);
-        if score > ceiling {
-            hits.push(ExclusionHit { panel: panel.name, score, ceiling });
-        }
-    }
-    hits
+struct IdentityRule {
+    panel: &'static GenePanel,
+    min_mean: f64,
+    gene_floor: f64,
+    min_breadth: f64,
+}
+
+struct ExclusionRule {
+    panel: &'static GenePanel,
+    mean_ceiling: f64,
+    max_gene_ceiling: f64,
 }
 
 /// Evaluates an `ExpressionProfile` against a stage's Goodhart-gated bioinformatics signature.
 pub fn evaluate_stage_signature(gate: StageGate, profile: &ExpressionProfile) -> SignatureAudit {
-    let cc = profile.panel_mean(&CELL_CYCLE_CONFOUNDERS);
-
-    let (identity_panel, min_identity, include_cc_in_naive, exclusions, required_polarity): (
-        &GenePanel,
-        f64,
+    let (identity_rules, include_cc_in_naive, require_cc_coverage, exclusions, required_polarity): (
+        Vec<IdentityRule>,
         bool,
-        Vec<(&GenePanel, f64)>,
+        bool,
+        Vec<ExclusionRule>,
         Option<f64>,
     ) = match gate {
         StageGate::PermissiveWound => (
-            &PERMISSIVE_WOUND_IDENTITY,
-            0.60,
+            vec![
+                IdentityRule {
+                    panel: &PERMISSIVE_WOUND_IDENTITY,
+                    min_mean: 0.60,
+                    gene_floor: 0.40,
+                    min_breadth: 0.80,
+                },
+                IdentityRule {
+                    panel: &REPARATIVE_MACROPHAGE_IDENTITY,
+                    min_mean: 0.55,
+                    gene_floor: 0.35,
+                    min_breadth: 0.75,
+                },
+            ],
             false,
-            vec![(&FIBROSIS_EXCLUSION, 0.25), (&HYPOXIA_NECROSIS_EXCLUSION, 0.25)],
+            false,
+            vec![
+                ExclusionRule { panel: &FIBROSIS_EXCLUSION, mean_ceiling: 0.25, max_gene_ceiling: 0.45 },
+                ExclusionRule { panel: &CHRONIC_INFLAMMATION_EXCLUSION, mean_ceiling: 0.25, max_gene_ceiling: 0.45 },
+                ExclusionRule { panel: &HYPOXIA_NECROSIS_EXCLUSION, mean_ceiling: 0.25, max_gene_ceiling: 0.45 },
+            ],
             None,
         ),
         StageGate::Blastema => (
-            &BLASTEMA_IDENTITY,
-            0.60,
+            vec![IdentityRule {
+                panel: &BLASTEMA_IDENTITY,
+                min_mean: 0.60,
+                gene_floor: 0.40,
+                min_breadth: 0.80,
+            }],
+            true,
             true,
             vec![
-                (&FIBROSIS_EXCLUSION, 0.25),
-                (&PLURIPOTENCY_EXCLUSION, 0.10),
-                (&ONCOGENIC_EMT_EXCLUSION, 0.30),
-                (&HYPOXIA_NECROSIS_EXCLUSION, 0.25),
+                ExclusionRule { panel: &FIBROSIS_EXCLUSION, mean_ceiling: 0.25, max_gene_ceiling: 0.45 },
+                ExclusionRule { panel: &PLURIPOTENCY_EXCLUSION, mean_ceiling: 0.10, max_gene_ceiling: 0.20 },
+                ExclusionRule { panel: &ONCOGENIC_EMT_EXCLUSION, mean_ceiling: 0.30, max_gene_ceiling: 0.50 },
+                ExclusionRule { panel: &HYPOXIA_NECROSIS_EXCLUSION, mean_ceiling: 0.25, max_gene_ceiling: 0.45 },
             ],
             None,
         ),
         StageGate::Patterning => (
-            &PATTERNING_IDENTITY,
-            0.65,
+            vec![IdentityRule {
+                panel: &PATTERNING_IDENTITY,
+                min_mean: 0.65,
+                gene_floor: 0.45,
+                min_breadth: 0.80,
+            }],
+            false,
             false,
             vec![
-                (&PLURIPOTENCY_EXCLUSION, 0.10),
-                (&ONCOGENIC_EMT_EXCLUSION, 0.30),
-                (&HYPOXIA_NECROSIS_EXCLUSION, 0.25),
+                ExclusionRule { panel: &PLURIPOTENCY_EXCLUSION, mean_ceiling: 0.10, max_gene_ceiling: 0.20 },
+                ExclusionRule { panel: &ONCOGENIC_EMT_EXCLUSION, mean_ceiling: 0.30, max_gene_ceiling: 0.50 },
+                ExclusionRule { panel: &HYPOXIA_NECROSIS_EXCLUSION, mean_ceiling: 0.25, max_gene_ceiling: 0.45 },
             ],
             Some(0.80),
         ),
-        StageGate::Maturation => (
-            &MATURATION_IDENTITY,
-            0.65,
-            false,
-            vec![
-                (&FIBROSIS_EXCLUSION, 0.25),
-                (&ONCOGENIC_EMT_EXCLUSION, 0.30),
-                (&HYPOXIA_NECROSIS_EXCLUSION, 0.25),
-            ],
-            None,
-        ),
+        StageGate::Maturation(axis) => {
+            let panel = match axis {
+                HormonalAxis::Androgen => &MATURATION_ANDROGEN_IDENTITY,
+                HormonalAxis::Estrogen => &MATURATION_ESTROGEN_IDENTITY,
+            };
+            (
+                vec![IdentityRule {
+                    panel,
+                    min_mean: 0.65,
+                    gene_floor: 0.45,
+                    min_breadth: 0.80,
+                }],
+                false,
+                false,
+                vec![
+                    ExclusionRule { panel: &FIBROSIS_EXCLUSION, mean_ceiling: 0.25, max_gene_ceiling: 0.45 },
+                    ExclusionRule { panel: &ONCOGENIC_EMT_EXCLUSION, mean_ceiling: 0.30, max_gene_ceiling: 0.50 },
+                    ExclusionRule { panel: &HYPOXIA_NECROSIS_EXCLUSION, mean_ceiling: 0.25, max_gene_ceiling: 0.45 },
+                ],
+                None,
+            )
+        }
         StageGate::Termination => (
-            &TERMINATION_IDENTITY,
-            0.60,
+            vec![IdentityRule {
+                panel: &TERMINATION_IDENTITY,
+                min_mean: 0.60,
+                gene_floor: 0.40,
+                min_breadth: 0.80,
+            }],
             false,
+            true,
             vec![
-                (&CELL_CYCLE_CONFOUNDERS, 0.15),
-                (&BLASTEMA_IDENTITY, 0.20),
-                (&SASP_SENESCENCE_EXCLUSION, 0.20),
-                (&HYPOXIA_NECROSIS_EXCLUSION, 0.20),
-                (&ONCOGENIC_EMT_EXCLUSION, 0.25),
+                ExclusionRule { panel: &CELL_CYCLE_CONFOUNDERS, mean_ceiling: 0.15, max_gene_ceiling: 0.25 },
+                ExclusionRule { panel: &BLASTEMA_IDENTITY, mean_ceiling: 0.20, max_gene_ceiling: 0.35 },
+                ExclusionRule { panel: &SASP_SENESCENCE_EXCLUSION, mean_ceiling: 0.20, max_gene_ceiling: 0.35 },
+                ExclusionRule { panel: &HYPOXIA_NECROSIS_EXCLUSION, mean_ceiling: 0.20, max_gene_ceiling: 0.35 },
+                ExclusionRule { panel: &ONCOGENIC_EMT_EXCLUSION, mean_ceiling: 0.25, max_gene_ceiling: 0.45 },
             ],
             None,
         ),
     };
 
-    let identity = profile.panel_mean(identity_panel);
+    // 1. Strict coverage enforcement across all required panels (anti-selective-reporting).
+    let mut coverage_gaps = Vec::new();
+    for rule in &identity_rules {
+        let st = profile.panel_stats(rule.panel);
+        if !st.missing.is_empty() {
+            coverage_gaps.push(CoverageGap { panel: st.panel, missing_genes: st.missing });
+        }
+    }
+    if require_cc_coverage {
+        let st = profile.panel_stats(&CELL_CYCLE_CONFOUNDERS);
+        if !st.missing.is_empty() {
+            coverage_gaps.push(CoverageGap { panel: st.panel, missing_genes: st.missing });
+        }
+    }
+    for ex in &exclusions {
+        let st = profile.panel_stats(ex.panel);
+        if !st.missing.is_empty() {
+            // Avoid duplicating CELL_CYCLE_CONFOUNDERS if already flagged above
+            if !coverage_gaps.iter().any(|g| g.panel == st.panel) {
+                coverage_gaps.push(CoverageGap { panel: st.panel, missing_genes: st.missing });
+            }
+        }
+    }
+
+    let primary_rule = &identity_rules[0];
+    let primary_stats = profile.panel_stats(primary_rule.panel);
+    let cc_stats = profile.panel_stats(&CELL_CYCLE_CONFOUNDERS);
+
+    let identity = primary_stats.mean;
+    let cc = cc_stats.mean;
     let naive = if include_cc_in_naive {
-        let n_id = identity_panel.genes.len() as f64;
-        let n_cc = CELL_CYCLE_CONFOUNDERS.genes.len() as f64;
-        (identity * n_id + cc * n_cc) / (n_id + n_cc)
+        let n_id = primary_stats.measured as f64;
+        let n_cc = cc_stats.measured as f64;
+        if n_id + n_cc > 0.0 {
+            (identity * n_id + cc * n_cc) / (n_id + n_cc)
+        } else {
+            0.0
+        }
     } else {
         identity
     };
 
-    let exclusion_hits = check_exclusions(profile, &exclusions);
+    if !coverage_gaps.is_empty() {
+        return SignatureAudit {
+            gate,
+            naive_score: naive,
+            identity_score: identity,
+            cell_cycle_score: cc,
+            exclusion_hits: Vec::new(),
+            verdict: SignatureVerdict::RejectedInsufficientCoverage(coverage_gaps),
+        };
+    }
 
-    // Priority order exposes Goodhart traps explicitly:
-    // 1. Cell-cycle confounder hijack (naive score passes, regressed identity fails)
-    // 2. Exclusion counter-signature triggered (teratoma, oncogenic EMT, SASP, fibrosis, necrosis)
-    // 3. Flat spatial gradient during patterning
-    // 4. Low identity score
-    let verdict = if include_cc_in_naive && naive >= min_identity && identity < min_identity {
+    // 2. Two-part exclusion evaluation (both panel mean AND single-gene ceiling).
+    let mut exclusion_hits = Vec::new();
+    for ex in &exclusions {
+        let st = profile.panel_stats(ex.panel);
+        let (peak_gene, peak_val) = st.max_gene.unwrap_or(("", 0.0));
+        if st.mean > ex.mean_ceiling || peak_val > ex.max_gene_ceiling {
+            exclusion_hits.push(ExclusionHit {
+                panel: st.panel,
+                mean: st.mean,
+                mean_ceiling: ex.mean_ceiling,
+                peak_gene,
+                peak_value: peak_val,
+                max_gene_ceiling: ex.max_gene_ceiling,
+            });
+        }
+    }
+
+    // 3. Verdict priority exposes Goodhart failure modes explicitly:
+    let verdict = if include_cc_in_naive && naive >= primary_rule.min_mean && identity < primary_rule.min_mean {
         SignatureVerdict::RejectedCellCycleConfounded {
             naive_score: naive,
             identity_score: identity,
@@ -317,28 +526,46 @@ pub fn evaluate_stage_signature(gate: StageGate, profile: &ExpressionProfile) ->
         }
     } else if !exclusion_hits.is_empty() {
         SignatureVerdict::RejectedExclusionTriggered(exclusion_hits.clone())
-    } else if let Some(min_pol) = required_polarity {
-        if identity < min_identity {
-            SignatureVerdict::RejectedLowIdentity {
-                identity_score: identity,
-                min_required: min_identity,
+    } else {
+        // Check all identity panels for both mean and pathway breadth.
+        let mut identity_failure: Option<SignatureVerdict> = None;
+        for rule in &identity_rules {
+            let st = profile.panel_stats(rule.panel);
+            if st.mean < rule.min_mean {
+                identity_failure = Some(SignatureVerdict::RejectedLowIdentity {
+                    panel: rule.panel.name,
+                    identity_score: st.mean,
+                    min_required: rule.min_mean,
+                });
+                break;
             }
-        } else if profile.spatial_polarity.map_or(true, |p| p < min_pol) {
-            SignatureVerdict::RejectedFlatSpatialGradient {
-                morphogen_bulk: identity,
-                spatial_polarity: profile.spatial_polarity,
-                min_required: min_pol,
+            let breadth = profile.active_fraction(rule.panel, rule.gene_floor);
+            if breadth < rule.min_breadth {
+                identity_failure = Some(SignatureVerdict::RejectedLowBreadth {
+                    panel: rule.panel.name,
+                    active_fraction: breadth,
+                    min_breadth: rule.min_breadth,
+                    gene_floor: rule.gene_floor,
+                });
+                break;
+            }
+        }
+
+        if let Some(fail) = identity_failure {
+            fail
+        } else if let Some(min_pol) = required_polarity {
+            if profile.spatial_polarity.map_or(true, |p| p < min_pol) {
+                SignatureVerdict::RejectedFlatSpatialGradient {
+                    morphogen_bulk: identity,
+                    spatial_polarity: profile.spatial_polarity,
+                    min_required: min_pol,
+                }
+            } else {
+                SignatureVerdict::Pass
             }
         } else {
             SignatureVerdict::Pass
         }
-    } else if identity < min_identity {
-        SignatureVerdict::RejectedLowIdentity {
-            identity_score: identity,
-            min_required: min_identity,
-        }
-    } else {
-        SignatureVerdict::Pass
     };
 
     SignatureAudit {

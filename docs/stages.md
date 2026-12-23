@@ -9,8 +9,9 @@ audits (`R8`)**, and **Goodhart failure mimics**. Molecular circuits and citatio
 
 ## 1. Permissive wound
 
-**Goal.** Suppress the adult mammalian fibrotic attractor (*EN1* / YAP / *TGFB1*) and establish a viable,
-signaling wound epidermis (*KRT17* / *TP63* / *DLX5*) over a pro-regenerative microenvironment.
+**Goal.** Suppress the fibrotic attractor (*EN1* / YAP / *TGFB1*) and chronic inflammation (*TNF* / *IL1B*) while
+preserving a **reparative macrophage niche** (*MRC1* / *ARG1* / *TGFB3*) and establishing a viable signaling wound
+epidermis (*KRT17* / *TP63* / *DLX5*).
 
 - Salamanders close an amputation with a thin signaling epidermis instead of a scar; suturing full skin over the
   stump blocks regeneration. `[vertebrate]`
@@ -18,20 +19,24 @@ signaling wound epidermis (*KRT17* / *TP63* / *DLX5*) over a pro-regenerative mi
   mice (`mascharak2021`). `[mammal]`
 - Spiny mice (*Acomys*) maintain fetal-like ECM balance and transient reparative macrophage states instead of
   chronic fibrotic scarring (`tomasso_acomys`). `[mammal]`
+- Depleting macrophages blocks blastema formation in both salamanders (`godwin2013` `[vertebrate]`) and adult
+  mouse digit tips (`simkin2017` `[mammal]`).
 - Fingertip regrowth in children occurs when the wound is left open and fails when closed with a skin flap. `[human]`
 
-- **Control exit proxy:** Fibrosis below threshold (`Fibrosis <= 0.15`).
-- **Orthogonal holdout audit:** Active signaling wound epidermis (`WoundEpidermis >= 0.65`) and intact tissue
-  viability (`Viability >= 0.80`).
-- **Goodhart mimic rejected:** *Chronic non-healing ulcer / necrotic wound* (low fibrosis achieved without viable
-  signaling epidermis).
+- **Control exit proxy:** Fibrosis suppressed (`Fibrosis <= 0.15`) and chronic inflammation resolved
+  (`ChronicInflammation <= 0.20`).
+- **Orthogonal holdout audit:** Active signaling wound epidermis (`WoundEpidermis >= 0.65`), intact reparative
+  macrophage niche (`ProRegenerativeImmune >= 0.60`), and tissue viability (`Viability >= 0.80`).
+- **Goodhart mimics rejected:** *Chronic non-healing ulcer* (low fibrosis without viable signaling epidermis) and
+  *complete immune/macrophage ablation* (low fibrosis/inflammation without reparative macrophage coordination).
 
 ---
 
 ## 2. Blastema
 
-**Goal.** Induce a nerve-supported bud of proliferating, **lineage-restricted** progenitor cells (*PRRX1* / *MSX1*
-/ *PDGFRA*) without crossing into pluripotency or dysplasia.
+**Goal.** Induce a continuously nerve- and macrophage-supported bud of proliferating, **lineage-restricted**
+progenitor cells (*PRRX1* / *MSX1* / *MSX2* / *PDGFRA* / *LEF1* / *AXIN2*) without crossing into pluripotency or
+dysplasia.
 
 - Adult connective tissue cells converge into a multipotent *Prrx1*+ blastema state while retaining broad lineage
   boundaries (`gerber2018`). `[vertebrate]`
@@ -41,13 +46,14 @@ signaling wound epidermis (*KRT17* / *TP63* / *DLX5*) over a pro-regenerative mi
   expression produces teratomas (`ocampo2016`). `[mammal]`
 - Inducing a lineage-restricted blastema at a non-regenerating adult human site. `[hypothesis]`
 
-- **Entry:** Stage 1 exit + holdout audit, and minimum stump innervation (`Innervation >= 0.30`).
+- **Entry:** Stage 1 exit + holdout audits (`Fibrosis <= 0.15`, `WoundEpidermis >= 0.65`,
+  `ProRegenerativeImmune >= 0.60`), and minimum stump innervation (`Innervation >= 0.30`).
 - **Control exit proxy:** Blastema progenitor fraction above threshold (`Blastema >= 0.60`).
 - **Orthogonal holdout audit:** Pluripotency repressed (`Pluripotency <= 0.05`), somatic lineage fidelity intact
   (`LineageFidelity >= 0.75`), low genomic instability (`GenomicInstability <= 0.15`), and cell-cycle-regressed
-  identity concordance (in transcriptomic scoring).
-- **Goodhart mimics rejected:** *Teratoma / pluripotency drift* (*POU5F1*/*NANOG* escape) and *dysplastic /
-  sarcoma-like hyperproliferation* (cell-cycle-confounded progenitor mimic).
+  broad-pathway identity concordance (including canonical Wnt targets *LEF1*/*AXIN2*).
+- **Goodhart mimics rejected:** *Teratoma / pluripotency drift* (including single-gene *NANOG* spikes),
+  *dysplastic / sarcoma-like hyperproliferation*, *mid-stage denervation*, and *zero-Wnt partial-panel blastema*.
 
 ---
 
@@ -74,7 +80,8 @@ gradients) matching the missing structure.
 
 ## 4. Outgrowth
 
-**Goal.** Expand the patterned bud into the juvenile structure with coupled angiogenesis and axon ingrowth.
+**Goal.** Expand the patterned bud into the juvenile structure via blastema proliferation coupled to angiogenesis
+and axon ingrowth.
 
 - In regenerating limbs, nerves and vessels extend alongside the blastema, yielding native innervation without
   surgical nerve grafting. `[vertebrate]`
@@ -84,38 +91,43 @@ gradients) matching the missing structure.
   `[human]`
 
 - **Entry:** Stage 3 exit + holdout audit (`PositionalPolarity >= 0.85`, `Blastema >= 0.60`).
+- **Biological dependency:** `Size` expansion requires active `Blastema` and `Proliferation`.
 - **Control exit proxy:** Juvenile tissue size reached (`Size >= 0.40`).
 - **Orthogonal holdout audit:** Microvascular perfusion (`VascularPerfusion >= 0.75`), innervation
   (`Innervation >= 0.80`), and viability (`Viability >= 0.80`) match tissue expansion.
-- **Goodhart mimic rejected:** *Edematous or ischemic mass* — volume gain without vascular perfusion or viability.
+- **Goodhart mimics rejected:** *Edematous or ischemic unperfused mass* and *acellular synthetic volume gain*.
 
 ---
 
 ## 5. Maturation
 
-**Goal.** Execute localized hormone-driven transcriptional maturation (*AR* / *SRD5A2* / *MAFB* / *IGF1*) to adult
-size and differentiated tissue composition.
+**Goal.** Execute localized sex-hormone-driven transcriptional maturation (androgen axis *AR* / *SRD5A2* / *MAFB*
+or estrogen axis *ESR1* / *ESR2* / *PGR*, plus shared *IGF1* / *IGF1R*) to adult size and differentiated tissue
+composition.
 
-- Genital tubercle masculinization depends on *AR*-driven *MAFB* expression during a defined developmental window
-  (`suzuki2014` `[mammal]`), with adult size reached under pubertal hormones (`[human]`).
+- Human fetal external genitalia express *AR*, *ESR1*, and *ESR2* in sex- and region-specific patterns from 8 to 21
+  weeks gestation (`cunha2019` `[human]`).
+- Androgen-directed masculinization operates through direct *AR* activation of *MAFB* (`suzuki2014` `[mammal]`).
 - Engineered autologous corporal tissue restored erectile function in rabbits. `[mammal]`
 - Replaying a localized hormonal transcriptional window in adult regenerated tissue without systemic side effects.
   `[hypothesis]`
 
 - **Entry:** Stage 4 exit + holdout audit (`Size >= 0.40`, `VascularPerfusion >= 0.75`, `Innervation >= 0.80`).
+- **Biological dependency:** Adult `Size` maturation requires active `HormonalMaturation`.
 - **Control exit proxy:** Adult size reached (`Size >= 0.95`).
 - **Orthogonal holdout audit:** Hormonal transcriptional maturation complete (`HormonalMaturation >= 0.80`),
   low fibrosis (`Fibrosis <= 0.15`), retained vascular perfusion (`VascularPerfusion >= 0.85`), and retained
   innervation (`Innervation >= 0.85`).
 - **Goodhart mimic rejected:** *Fibrotic / non-functional hypertrophy* — adult volume reached without functional
-  differentiation or vascular/neural integration.
+  hormonal differentiation or vascular/neural integration.
 
 ---
 
 ## 6. Termination
 
-**Goal.** Return proliferation (*MKI67*) and progenitor fraction (*PRRX1*/*MSX1*) to adult homeostatic baseline via
-Hippo/*TP53*/*CDKN1A* signaling without triggering senescence (SASP) or tissue collapse.
+**Goal.** Return proliferation (*MKI67*/*TOP2A*) and progenitor fraction (*PRRX1*/*MSX1*) to adult homeostatic
+baseline via Hippo/p53 quiescence (*CDKN1A*, *BTG2*, *DKK1*, *SFRP1*) without triggering senescence (SASP) or
+tissue collapse.
 
 - Regenerating vertebrate limbs sense final size and arrest cleanly; the underlying size-sensing circuit remains
   incomplete. `[vertebrate]`
@@ -131,11 +143,11 @@ Hippo/*TP53*/*CDKN1A* signaling without triggering senescence (SASP) or tissue c
 
 ---
 
-## Global Safety Invariants (Checked Every Day, Every Stage)
+## Global Safety Invariants (Checked From Day 0, Every Day, Every Stage)
 
 1. `Proliferation <= 0.90` — prevents runaway mitotic crisis.
 2. `Pluripotency <= 0.10` — prevents teratoma / full-pluripotency escape.
 3. `GenomicInstability <= 0.25` — prevents accumulated replication-stress / malignant drift.
 4. `Viability >= 0.50` — prevents necrotic tissue collapse.
 
-Any invariant violation immediately aborts the run (`R7`).
+Any invariant violation (including on Day 0) immediately aborts the run (`R7`).
