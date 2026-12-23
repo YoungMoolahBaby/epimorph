@@ -34,14 +34,40 @@ pub const CALIBRATED_PLURIPOTENCY_ONCO: &[&str] = &["LIN28A", "NANOG", "POU5F1",
 pub const CALIBRATED_HYPOXIA_CONSTITUTIVE: &[&str] = &["LDHA", "BNIP3", "SLC2A1", "DDIT3"];
 pub const CALIBRATED_QUIESCENCE: &[&str] = &["CDKN1A", "BTG2", "GADD45A"];
 
+pub const CALIBRATED_BLASTEMA_MIN_CC: f64 = 3.50;
+pub const CALIBRATED_LOG2CPM_MAX: f64 = 20.0;
+
+fn check_log2cpm_scale(
+    log2_cpm: &BTreeMap<String, f64>,
+    genes: &[&'static str],
+) -> Option<(&'static str, f64)> {
+    for &g in genes {
+        let v = log2_cpm[g];
+        if !v.is_finite() || v < 0.0 || v > CALIBRATED_LOG2CPM_MAX {
+            return Some((g, v));
+        }
+    }
+    None
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum CalibratedVerdict {
     Pass,
     RejectedMissingGenes(Vec<&'static str>),
+    /// Input values fall outside physically valid log2(CPM+1) bounds [0.0, 20.0] (e.g. raw counts passed by mistake).
+    RejectedInvalidScale {
+        gene: &'static str,
+        value: f64,
+    },
     /// Rapidly dividing tumor/sarcoma mimicking blastema proliferation while failing core blastema TFs.
     RejectedCellCycleConfounded {
         cell_cycle_mean: f64,
         blastema_core_mean: f64,
+    },
+    /// Quiescent adult or terminated tissue (e.g. 56dpa / uninjured) lacking active blastema proliferation.
+    RejectedQuiescentNotBlastema {
+        cell_cycle_mean: f64,
+        min_required: f64,
     },
     /// Mesenchymal En1 scarring attractor active (separates P2 fibrotic scar from P3 blastema).
     RejectedMesenchymalEn1Scar {
@@ -102,7 +128,8 @@ pub fn evaluate_calibrated_blastema(
     }
 
     let missing: Vec<&'static str> = required
-        .into_iter()
+        .iter()
+        .copied()
         .filter(|&g| !log2_cpm.contains_key(g))
         .collect();
     if !missing.is_empty() {
@@ -114,6 +141,19 @@ pub fn evaluate_calibrated_blastema(
             prrx1: 0.0,
             max_hypoxia_delta: None,
             verdict: CalibratedVerdict::RejectedMissingGenes(missing),
+            provenance: CALIBRATED_PROVENANCE,
+        };
+    }
+
+    if let Some((gene, value)) = check_log2cpm_scale(log2_cpm, &required) {
+        return CalibratedBlastemaAudit {
+            blastema_core_mean: 0.0,
+            cell_cycle_mean: 0.0,
+            en1: 0.0,
+            msx1: 0.0,
+            prrx1: 0.0,
+            max_hypoxia_delta: None,
+            verdict: CalibratedVerdict::RejectedInvalidScale { gene, value },
             provenance: CALIBRATED_PROVENANCE,
         };
     }
@@ -268,6 +308,25 @@ pub fn evaluate_calibrated_blastema(
         };
     }
 
+    // 7. Active physiological proliferation floor: rejects quiescent adult/terminated digit mesenchyme
+    // (Uninjured = 1.83, Terminated_56dpa = 2.16) while passing 6/6 active blastemas (3.98–6.34)
+    // and guaranteeing strict mutual exclusivity with Stage 6 termination (cc < 3.50).
+    if cc_mean < CALIBRATED_BLASTEMA_MIN_CC {
+        return CalibratedBlastemaAudit {
+            blastema_core_mean: core_mean,
+            cell_cycle_mean: cc_mean,
+            en1,
+            msx1,
+            prrx1,
+            max_hypoxia_delta,
+            verdict: CalibratedVerdict::RejectedQuiescentNotBlastema {
+                cell_cycle_mean: cc_mean,
+                min_required: CALIBRATED_BLASTEMA_MIN_CC,
+            },
+            provenance: CALIBRATED_PROVENANCE,
+        };
+    }
+
     CalibratedBlastemaAudit {
         blastema_core_mean: core_mean,
         cell_cycle_mean: cc_mean,
@@ -285,6 +344,8 @@ pub fn evaluate_calibrated_blastema(
 pub enum CalibratedWoundVerdict {
     Pass,
     RejectedMissingGenes(Vec<&'static str>),
+    /// Input values fall outside physically valid log2(CPM+1) bounds [0.0, 20.0].
+    RejectedInvalidScale { gene: &'static str, value: f64 },
     /// Profibrotic TGFB1 dominates anti-scarring TGFB3 (seen in Mus P2 scar vs Acomys scarless wound).
     RejectedProfibroticTgfbRatio { tgfb3: f64, tgfb1: f64 },
     /// Absent signaling wound epidermis (KRT17 / TP63 low -> chronic ulcer mimic).
@@ -314,7 +375,7 @@ pub struct CalibratedWoundAudit {
 pub fn evaluate_calibrated_permissive_wound(log2_cpm: &BTreeMap<String, f64>) -> CalibratedWoundAudit {
     let required = [
         "TGFB3", "TGFB1", "KRT17", "TP63", "MRC1", "EN1", "TNF", "IL1B", "NOS2", "LIN28A",
-        "NANOG", "TERT",
+        "NANOG", "POU5F1", "TERT",
     ];
     let missing: Vec<&'static str> = required
         .iter()
@@ -333,6 +394,18 @@ pub fn evaluate_calibrated_permissive_wound(log2_cpm: &BTreeMap<String, f64>) ->
             provenance: CALIBRATED_WOUND_PROVENANCE,
         };
     }
+    if let Some((gene, value)) = check_log2cpm_scale(log2_cpm, &required) {
+        return CalibratedWoundAudit {
+            tgfb3: 0.0,
+            tgfb1: 0.0,
+            krt17: 0.0,
+            tp63: 0.0,
+            mrc1: 0.0,
+            en1: 0.0,
+            verdict: CalibratedWoundVerdict::RejectedInvalidScale { gene, value },
+            provenance: CALIBRATED_WOUND_PROVENANCE,
+        };
+    }
 
     let tgfb3 = log2_cpm["TGFB3"];
     let tgfb1 = log2_cpm["TGFB1"];
@@ -341,7 +414,7 @@ pub fn evaluate_calibrated_permissive_wound(log2_cpm: &BTreeMap<String, f64>) ->
     let mrc1 = log2_cpm["MRC1"];
     let en1 = log2_cpm["EN1"];
 
-    for &(g, ceil) in &[("LIN28A", 0.5), ("NANOG", 1.0), ("TERT", 1.0)] {
+    for &(g, ceil) in &[("LIN28A", 0.5), ("NANOG", 1.0), ("POU5F1", 2.0), ("TERT", 1.0)] {
         let v = log2_cpm[g];
         if v > ceil {
             return CalibratedWoundAudit {
@@ -352,7 +425,8 @@ pub fn evaluate_calibrated_permissive_wound(log2_cpm: &BTreeMap<String, f64>) ->
         }
     }
 
-    // Acomys scarless wounds maintain TGFB3 > TGFB1 (+1.9 to +2.3 log2FC), whereas Mus P2 scar has TGFB1 >> TGFB3 (-2.2).
+    // Acomys scarless wounds maintain TGFB3 > TGFB1 (+1.0 to +3.7 log2FC across all 17 replicates),
+    // whereas Mus P2 scar has TGFB1 >> TGFB3 (-2.2).
     if tgfb3 < tgfb1 + 0.5 {
         return CalibratedWoundAudit {
             tgfb3, tgfb1, krt17, tp63, mrc1, en1,
@@ -361,7 +435,9 @@ pub fn evaluate_calibrated_permissive_wound(log2_cpm: &BTreeMap<String, f64>) ->
         };
     }
 
-    for &(g, ceil) in &[("EN1", 2.5), ("TNF", 4.5), ("IL1B", 5.0), ("NOS2", 1.5)] {
+    // IL1B ceiling 6.5 accommodates acute 24h Acomys innate response (max 5.97 across 7 replicates,
+    // resolving to <= 0.84 by d15) while retaining > 3.5 log2FC (> 11x) margin below chronic Mus P2 scar (10.1–11.2).
+    for &(g, ceil) in &[("EN1", 2.5), ("TNF", 4.5), ("IL1B", 6.5), ("NOS2", 1.5)] {
         let v = log2_cpm[g];
         if v > ceil {
             return CalibratedWoundAudit {
@@ -400,6 +476,8 @@ pub fn evaluate_calibrated_permissive_wound(log2_cpm: &BTreeMap<String, f64>) ->
 pub enum CalibratedTerminationVerdict {
     Pass,
     RejectedMissingGenes(Vec<&'static str>),
+    /// Input values fall outside physically valid log2(CPM+1) bounds [0.0, 20.0].
+    RejectedInvalidScale { gene: &'static str, value: f64 },
     /// Cell-cycle mitotic core remains active (incomplete termination, e.g., active 10dpa blastema).
     RejectedPersistentProliferation { cell_cycle_mean: f64, max_allowed: f64 },
     /// Quiescence transcriptional effectors (CDKN1A / BTG2 / GADD45A) not engaged.
@@ -431,10 +509,13 @@ pub fn evaluate_calibrated_termination(log2_cpm: &BTreeMap<String, f64>) -> Cali
     required.extend_from_slice(CALIBRATED_CELL_CYCLE);
     required.extend_from_slice(CALIBRATED_QUIESCENCE);
     required.extend_from_slice(CALIBRATED_INFLAMMATION);
-    required.extend_from_slice(&["EN1", "CDKN2A", "HOXA13", "HOXD13", "LIN28A", "NANOG", "TERT"]);
+    required.extend_from_slice(&[
+        "EN1", "CDKN2A", "HOXA13", "HOXD13", "LIN28A", "NANOG", "POU5F1", "TERT",
+    ]);
 
     let missing: Vec<&'static str> = required
-        .into_iter()
+        .iter()
+        .copied()
         .filter(|&g| !log2_cpm.contains_key(g))
         .collect();
     if !missing.is_empty() {
@@ -449,6 +530,18 @@ pub fn evaluate_calibrated_termination(log2_cpm: &BTreeMap<String, f64>) -> Cali
             provenance: CALIBRATED_TERMINATION_PROVENANCE,
         };
     }
+    if let Some((gene, value)) = check_log2cpm_scale(log2_cpm, &required) {
+        return CalibratedTerminationAudit {
+            cell_cycle_mean: 0.0,
+            quiescence_mean: 0.0,
+            en1: 0.0,
+            cdkn2a: 0.0,
+            hoxa13: 0.0,
+            hoxd13: 0.0,
+            verdict: CalibratedTerminationVerdict::RejectedInvalidScale { gene, value },
+            provenance: CALIBRATED_TERMINATION_PROVENANCE,
+        };
+    }
 
     let cc_mean = CALIBRATED_CELL_CYCLE.iter().map(|&g| log2_cpm[g]).sum::<f64>()
         / (CALIBRATED_CELL_CYCLE.len() as f64);
@@ -459,7 +552,7 @@ pub fn evaluate_calibrated_termination(log2_cpm: &BTreeMap<String, f64>) -> Cali
     let hoxa13 = log2_cpm["HOXA13"];
     let hoxd13 = log2_cpm["HOXD13"];
 
-    for &(g, ceil) in &[("LIN28A", 0.5), ("NANOG", 1.0), ("TERT", 1.5)] {
+    for &(g, ceil) in &[("LIN28A", 0.5), ("NANOG", 1.0), ("POU5F1", 2.0), ("TERT", 1.0)] {
         let v = log2_cpm[g];
         if v > ceil {
             return CalibratedTerminationAudit {
@@ -470,12 +563,13 @@ pub fn evaluate_calibrated_termination(log2_cpm: &BTreeMap<String, f64>) -> Cali
         }
     }
 
-    if cc_mean > 3.5 {
+    // Strict `< 3.50` ensures mathematical mutual exclusivity with active Stage 2 blastema (`>= 3.50`).
+    if cc_mean >= CALIBRATED_BLASTEMA_MIN_CC {
         return CalibratedTerminationAudit {
             cell_cycle_mean: cc_mean, quiescence_mean: q_mean, en1, cdkn2a, hoxa13, hoxd13,
             verdict: CalibratedTerminationVerdict::RejectedPersistentProliferation {
                 cell_cycle_mean: cc_mean,
-                max_allowed: 3.5,
+                max_allowed: CALIBRATED_BLASTEMA_MIN_CC,
             },
             provenance: CALIBRATED_TERMINATION_PROVENANCE,
         };

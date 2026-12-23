@@ -19,7 +19,7 @@ pub fn read_mex_genes(path: &Path) -> Result<Vec<String>, String> {
     let mut genes = Vec::new();
     for line in reader.lines() {
         let l = line.map_err(|e| format!("read '{}': {}", path.display(), e))?;
-        let trimmed = l.trim();
+        let trimmed = l.trim_start_matches('\u{feff}').trim();
         if trimmed.is_empty() {
             continue;
         }
@@ -84,7 +84,7 @@ pub fn aggregate_mex_whole(genes_path: &Path, mtx_path: &Path) -> Result<WholePs
             .next()
             .and_then(|s| s.parse().ok())
             .ok_or_else(|| format!("line {}: invalid row index", line_no + 1))?;
-        let _col_1idx: usize = it
+        let col_1idx: usize = it
             .next()
             .and_then(|s| s.parse().ok())
             .ok_or_else(|| format!("line {}: invalid col index", line_no + 1))?;
@@ -99,8 +99,14 @@ pub fn aggregate_mex_whole(genes_path: &Path, mtx_path: &Path) -> Result<WholePs
         if row_1idx == 0 || row_1idx > n_genes {
             return Err(format!("line {}: row {} out of bounds 1..={}", line_no + 1, row_1idx, n_genes));
         }
+        if col_1idx == 0 || col_1idx > n_cells {
+            return Err(format!("line {}: col {} out of bounds 1..={}", line_no + 1, col_1idx, n_cells));
+        }
         row_sums[row_1idx - 1] += count;
         total_umis += count;
+    }
+    if !header_seen {
+        return Err(format!("missing MatrixMarket size header in '{}'", mtx_path.display()));
     }
 
     let mut counts: BTreeMap<String, u64> = BTreeMap::new();
@@ -208,20 +214,27 @@ pub fn aggregate_mex_compartments(
             .next()
             .and_then(|s| s.parse().ok())
             .ok_or_else(|| format!("line {}: invalid row", line_no + 1))?;
+        if row_1idx == 0 || row_1idx > n_genes {
+            return Err(format!("line {}: row {} out of bounds 1..={}", line_no + 1, row_1idx, n_genes));
+        }
+        let col_1idx: usize = it
+            .next()
+            .and_then(|s| s.parse().ok())
+            .ok_or_else(|| format!("line {}: invalid col", line_no + 1))?;
+        if col_1idx == 0 || col_1idx > n_cells {
+            return Err(format!("line {}: col {} out of bounds 1..={}", line_no + 1, col_1idx, n_cells));
+        }
         if let Some(c_idx) = marker_row[row_1idx - 1] {
-            let col_1idx: usize = it
-                .next()
-                .and_then(|s| s.parse().ok())
-                .ok_or_else(|| format!("line {}: invalid col", line_no + 1))?;
             let val_str = it.next().unwrap_or("0");
             let count: u32 = val_str
                 .parse::<u32>()
                 .or_else(|_| val_str.parse::<f64>().map(|f| f.round().max(0.0) as u32))
                 .unwrap_or(0);
-            if col_1idx >= 1 && col_1idx <= n_cells {
-                cell_scores[col_1idx - 1][c_idx] = cell_scores[col_1idx - 1][c_idx].saturating_add(count);
-            }
+            cell_scores[col_1idx - 1][c_idx] = cell_scores[col_1idx - 1][c_idx].saturating_add(count);
         }
+    }
+    if !header_seen {
+        return Err(format!("missing MatrixMarket size header in '{}'", mtx_path.display()));
     }
 
     let mut cell_comp: Vec<Option<usize>> = vec![None; n_cells];
@@ -265,23 +278,21 @@ pub fn aggregate_mex_compartments(
         }
         let mut it = trimmed.split_whitespace();
         let row_1idx: usize = match it.next().and_then(|s| s.parse().ok()) {
-            Some(v) => v,
-            None => continue,
+            Some(v) if v >= 1 && v <= n_genes => v,
+            _ => continue,
         };
         let col_1idx: usize = match it.next().and_then(|s| s.parse().ok()) {
-            Some(v) => v,
-            None => continue,
+            Some(v) if v >= 1 && v <= n_cells => v,
+            _ => continue,
         };
-        if col_1idx >= 1 && col_1idx <= n_cells {
-            if let Some(c_idx) = cell_comp[col_1idx - 1] {
-                let val_str = it.next().unwrap_or("0");
-                let count: u64 = val_str
-                    .parse::<u64>()
-                    .or_else(|_| val_str.parse::<f64>().map(|f| f.round().max(0.0) as u64))
-                    .unwrap_or(0);
-                comp_row_sums[row_1idx - 1][c_idx] += count;
-                comp_umis[c_idx] += count;
-            }
+        if let Some(c_idx) = cell_comp[col_1idx - 1] {
+            let val_str = it.next().unwrap_or("0");
+            let count: u64 = val_str
+                .parse::<u64>()
+                .or_else(|_| val_str.parse::<f64>().map(|f| f.round().max(0.0) as u64))
+                .unwrap_or(0);
+            comp_row_sums[row_1idx - 1][c_idx] += count;
+            comp_umis[c_idx] += count;
         }
     }
 

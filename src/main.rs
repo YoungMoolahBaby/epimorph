@@ -954,6 +954,10 @@ fn cmd_paracrine(args: &[String]) -> i32 {
                     return 1;
                 }
                 format = args[i].to_ascii_lowercase();
+                if format != "table" && format != "json" {
+                    eprintln!("error: unsupported --format '{}'; expected 'table' or 'json'", format);
+                    return 1;
+                }
             }
             "-h" | "--help" => {
                 print_usage();
@@ -1651,6 +1655,10 @@ fn cmd_calibrated_blastema(args: &[String]) -> i32 {
                     return 1;
                 }
                 format = args[i].to_ascii_lowercase();
+                if format != "table" && format != "json" {
+                    eprintln!("error: unsupported --format '{}'; expected 'table' or 'json'", format);
+                    return 1;
+                }
             }
             other if other.starts_with("--") => {
                 eprintln!("error: unknown flag '{}'", other);
@@ -1693,12 +1701,16 @@ fn cmd_calibrated_blastema(args: &[String]) -> i32 {
         let mapped = map_to_human(species, &col.genes, CollisionPolicy::Max);
         mapped_cols.push((col.name.clone(), mapped.genes));
     }
-    let baseline_map = baseline_name.as_ref().and_then(|b| {
-        mapped_cols
-            .iter()
-            .find(|(n, _)| n == b)
-            .map(|(_, g)| g.clone())
-    });
+    let baseline_map = match baseline_name.as_ref() {
+        Some(b) => match mapped_cols.iter().find(|(n, _)| n == b).map(|(_, g)| g.clone()) {
+            Some(g) => Some(g),
+            None => {
+                eprintln!("error: baseline sample '{}' not found in matrix", b);
+                return 1;
+            }
+        },
+        None => None,
+    };
 
     let mut any_failed = false;
     if format == "json" {
@@ -1717,14 +1729,19 @@ fn cmd_calibrated_blastema(args: &[String]) -> i32 {
                 any_failed = true;
             }
             let comma = if idx + 1 < mapped_cols.len() { "," } else { "" };
+            let hyp_json = match aud.max_hypoxia_delta {
+                Some(d) => format!("{:.3}", d),
+                None => "null".to_string(),
+            };
             println!(
-                "    {{\"sample\": \"{}\", \"core_mean\": {:.3}, \"cc_mean\": {:.3}, \"en1\": {:.3}, \"msx1\": {:.3}, \"prrx1\": {:.3}, \"passed\": {}, \"verdict\": \"{}\"}}{}",
+                "    {{\"sample\": \"{}\", \"core_mean\": {:.3}, \"cc_mean\": {:.3}, \"en1\": {:.3}, \"msx1\": {:.3}, \"prrx1\": {:.3}, \"max_hypoxia_delta\": {}, \"passed\": {}, \"verdict\": \"{}\"}}{}",
                 json_escape(name),
                 aud.blastema_core_mean,
                 aud.cell_cycle_mean,
                 aud.en1,
                 aud.msx1,
                 aud.prrx1,
+                hyp_json,
                 pass,
                 json_escape(&format!("{:?}", aud.verdict)),
                 comma
@@ -1770,8 +1787,15 @@ fn cmd_calibrated_wound(args: &[String]) -> i32 {
             }
             "--format" => {
                 i += 1;
-                if i >= args.len() { return 1; }
+                if i >= args.len() {
+                    eprintln!("error: --format requires 'table' or 'json'");
+                    return 1;
+                }
                 format = args[i].to_ascii_lowercase();
+                if format != "table" && format != "json" {
+                    eprintln!("error: unsupported --format '{}'; expected 'table' or 'json'", format);
+                    return 1;
+                }
             }
             other if other.starts_with("--") => {
                 eprintln!("error: unknown flag '{}'", other);
@@ -1838,8 +1862,15 @@ fn cmd_calibrated_termination(args: &[String]) -> i32 {
             }
             "--format" => {
                 i += 1;
-                if i >= args.len() { return 1; }
+                if i >= args.len() {
+                    eprintln!("error: --format requires 'table' or 'json'");
+                    return 1;
+                }
                 format = args[i].to_ascii_lowercase();
+                if format != "table" && format != "json" {
+                    eprintln!("error: unsupported --format '{}'; expected 'table' or 'json'", format);
+                    return 1;
+                }
             }
             other if other.starts_with("--") => {
                 eprintln!("error: unknown flag '{}'", other);
