@@ -48,7 +48,7 @@ regeneration atlases:
 
 `epimorph::calibrated::evaluate_calibrated_blastema` encodes these exact cross-GEO thresholds (`quantification:
 [mammal]`, citing `GSE143888;GSE135985`) while keeping adult human translation honestly `[hypothesis]`. In
-[tests/phase6_5.rs](file:///C:/dev/epimorph/tests/phase6_5.rs):
+[tests/phase6_5.rs](../tests/phase6_5.rs):
 - **4/4 real regenerating mesenchyme samples across both labs PASS** (`GSE143888 11/12/14dpa` + `GSE135985 Regen_10dpa`).
 - **Real matched P2 fibrotic scar (`GSE135985 NonRegen_10dpa`) is REJECTED.**
 - **All non-mesenchymal compartments (`epithelium`, `macrophage`, `endothelium`, `schwann_nerve`) are REJECTED.**

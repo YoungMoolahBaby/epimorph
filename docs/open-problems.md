@@ -34,15 +34,15 @@ Goodhart verification.
    endocrine exposure.
 9. **Gonads.**
    Germ cells derive from early embryonic specification and are not regenerated locally; restoration requires
-   autologous in vitro gametogenesis, a separate program (see [spec.md](file:///C:/dev/epimorph/docs/spec.md)).
+   autologous in vitro gametogenesis, a separate program (see [spec.md](spec.md)).
 
 ## How to contribute
 
-- Ground a hypothesized rate, threshold, or regulatory edge in [src/program.rs](file:///C:/dev/epimorph/src/program.rs)
-  or [src/signature.rs](file:///C:/dev/epimorph/src/signature.rs) using a cited dataset from
-  [datasets.md](file:///C:/dev/epimorph/docs/datasets.md), and upgrade its `Evidence` tag accordingly.
+- Ground a hypothesized rate, threshold, or regulatory edge in [src/program.rs](../src/program.rs)
+  or [src/signature.rs](../src/signature.rs) using a cited dataset from
+  [datasets.md](datasets.md), and upgrade its `Evidence` tag accordingly.
 - Add a new **Goodhart mimic** (biological counter-example) and prove via test in
-  [tests/program.rs](file:///C:/dev/epimorph/tests/program.rs) that the orthogonal holdout audit catches it.
+  [tests/program.rs](../tests/program.rs) that the orthogonal holdout audit catches it.
 - Split a stage when developmental or multi-omics evidence shows two distinct regulatory states with a gate
   between them.
 - Tag every biological claim in both `docs/` and Rust code with its evidence level (`[human]`, `[mammal]`,

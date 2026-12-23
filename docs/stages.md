@@ -2,8 +2,8 @@
 
 Each stage lists its biological goal, evidence-tagged knowledge, **control exit proxies**, **orthogonal holdout
 audits (`R8`)**, and **Goodhart failure mimics**. Molecular circuits and citations are detailed in
-[grn.md](file:///C:/dev/epimorph/docs/grn.md); anti-Goodhart rules are in
-[goodhart.md](file:///C:/dev/epimorph/docs/goodhart.md).
+[grn.md](grn.md); anti-Goodhart rules are in
+[goodhart.md](goodhart.md).
 
 ---
 

@@ -1,6 +1,6 @@
 # Phase 7 Empirical Calibration Report — Real Human Osteosarcoma (`GSE99671`), *Acomys* (`GSE224879`), and 56dpa Termination (`GSE135985`)
 
-This report extends [calibration-cross-geo.md](file:///C:/dev/epimorph/docs/calibration-cross-geo.md) across **4
+This report extends [calibration-cross-geo.md](calibration-cross-geo.md) across **4
 independent real NCBI GEO datasets**:
 - `GSE143888` (Johnson et al., 2020 — 40,190 mouse digit-tip cells)
 - `GSE135985` (Storer et al., 2020 — 11,313 mouse digit-tip cells including P2 scar & `56dpa` termination)

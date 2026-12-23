@@ -1,9 +1,12 @@
 [package]
 name = "epimorph"
-version = "0.0.1"
+version = "1.0.0"
 edition = "2021"
-description = "A staged, gated specification of in-place organ regeneration, with a toy simulator. Speculative."
+description = "Goodhart-gated, evidence-typed molecular GRN simulator and multi-omics bioinformatics auditor for controlled, scar-free in-place organ regeneration."
 license = "MIT"
-publish = false
+readme = "README.md"
+repository = "https://github.com/YoungMoolahBaby/epimorph"
+keywords = ["bioinformatics", "regeneration", "scrna-seq", "grn", "goodhart"]
+categories = ["science", "command-line-utilities"]
 
 [dependencies]

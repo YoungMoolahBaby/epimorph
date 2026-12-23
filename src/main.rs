@@ -16,6 +16,10 @@ use epimorph::chromatin::{
     ALL_CHROMATIN_REGIONS,
 };
 use epimorph::gaps::{adult_human_blockers, CROSS_SPECIES_LEDGER};
+use epimorph::kinetics::{
+    audit_simulator_kinetics, fit_empirical_geo_kinetics, KineticsVerdict,
+    HUMAN_TIMESCALE_PROVENANCE, KINETICS_PROVENANCE,
+};
 use epimorph::matrix::{parse_matrix, CollisionPolicy};
 use epimorph::mex::{aggregate_mex_compartments, aggregate_mex_whole, COMPARTMENTS};
 use epimorph::normalize::{
@@ -54,6 +58,7 @@ USAGE:
   epimorph spatial <spots.tsv|csv> [--format table|json]
   epimorph paracrine <compartments.tsv|csv> --stage <wound|blastema|patterning|outgrowth> [OPTIONS]
   epimorph gaps [--stage <0..6>] [--blockers-only] [--format table|json]
+  epimorph kinetics [--root <dir>] [--format table|json]
   epimorph mex-pseudobulk --mode <whole|compartments> [--scale raw-counts|log2-cpm] [--panel-only] --out <out.tsv> <spec...>
   epimorph provenance
 
@@ -726,7 +731,7 @@ fn cmd_provenance() -> i32 {
     }
 
     println!(
-        "\n7. Stage 3 Spatial Geometry & Real-GEO Calibrated Auditors:\n   - spatial_stage3         mech={} quant={} cite={}\n   - calibrated_wound       mech={} quant={} cite={}\n   - calibrated_blastema    mech={} quant={} cite={}\n   - calibrated_patterning  mech={} quant={} cite={}\n   - calibrated_maturation  mech={} quant={} cite={}\n   - calibrated_termination mech={} quant={} cite={}",
+        "\n7. Stage 3 Spatial Geometry, Real-GEO Calibrated Auditors & Longitudinal Kinetics:\n   - spatial_stage3         mech={} quant={} cite={}\n   - calibrated_wound       mech={} quant={} cite={}\n   - calibrated_blastema    mech={} quant={} cite={}\n   - calibrated_patterning  mech={} quant={} cite={}\n   - calibrated_maturation  mech={} quant={} cite={}\n   - calibrated_termination mech={} quant={} cite={}\n   - longitudinal_kinetics  mech={} quant={} cite={}\n   - human_allometric_scale mech={} quant={} cite={}",
         SPATIAL_GEOMETRY_PROVENANCE.mechanism.tag(),
         SPATIAL_GEOMETRY_PROVENANCE.quantification.tag(),
         SPATIAL_GEOMETRY_PROVENANCE.citation,
@@ -744,7 +749,13 @@ fn cmd_provenance() -> i32 {
         CALIBRATED_MATURATION_PROVENANCE.citation,
         CALIBRATED_TERMINATION_PROVENANCE.mechanism.tag(),
         CALIBRATED_TERMINATION_PROVENANCE.quantification.tag(),
-        CALIBRATED_TERMINATION_PROVENANCE.citation
+        CALIBRATED_TERMINATION_PROVENANCE.citation,
+        KINETICS_PROVENANCE.mechanism.tag(),
+        KINETICS_PROVENANCE.quantification.tag(),
+        KINETICS_PROVENANCE.citation,
+        HUMAN_TIMESCALE_PROVENANCE.mechanism.tag(),
+        HUMAN_TIMESCALE_PROVENANCE.quantification.tag(),
+        HUMAN_TIMESCALE_PROVENANCE.citation
     );
 
     println!("\n8. Cross-Species Ortholog Substitutions & Divergent Warnings");
@@ -2127,6 +2138,121 @@ fn cmd_calibrated_maturation(args: &[String]) -> i32 {
     if any_failed { 2 } else { 0 }
 }
 
+fn cmd_kinetics(args: &[String]) -> i32 {
+    let mut root = ".".to_string();
+    let mut format = "table".to_string();
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--root" => {
+                i += 1;
+                if i >= args.len() {
+                    eprintln!("error: --root requires a directory path");
+                    return 1;
+                }
+                root = args[i].clone();
+            }
+            "--format" => {
+                i += 1;
+                if i >= args.len() {
+                    eprintln!("error: --format requires 'table' or 'json'");
+                    return 1;
+                }
+                format = args[i].to_ascii_lowercase();
+                if format != "table" && format != "json" {
+                    eprintln!("error: unsupported --format '{}'; expected 'table' or 'json'", format);
+                    return 1;
+                }
+            }
+            other => {
+                eprintln!("error: unknown flag '{}'", other);
+                return 1;
+            }
+        }
+        i += 1;
+    }
+
+    let rates = match fit_empirical_geo_kinetics(std::path::Path::new(&root)) {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("kinetics error: {}", e);
+            return 1;
+        }
+    };
+    let start = Tissue::stump();
+    let sim = run(&program::reference(), start.clone());
+    let report = audit_simulator_kinetics(&sim, &start, rates);
+    let passed = report.verdict == KineticsVerdict::Pass;
+
+    if format == "json" {
+        println!("{{");
+        println!(
+            "  \"empirical_provenance\": {{\"mechanism\": \"{}\", \"quantification\": \"{}\", \"citation\": \"{}\"}},",
+            report.empirical_provenance.mechanism.tag(),
+            report.empirical_provenance.quantification.tag(),
+            report.empirical_provenance.citation
+        );
+        println!(
+            "  \"human_scaling_provenance\": {{\"mechanism\": \"{}\", \"quantification\": \"{}\", \"citation\": \"{}\"}},",
+            report.human_scaling_provenance.mechanism.tag(),
+            report.human_scaling_provenance.quantification.tag(),
+            report.human_scaling_provenance.citation
+        );
+        println!("  \"passed\": {},", passed);
+        println!("  \"empirical_rates\": [");
+        for (idx, r) in report.empirical_rates.iter().enumerate() {
+            let comma = if idx + 1 < report.empirical_rates.len() { "," } else { "" };
+            println!(
+                "    {{\"id\": \"{}\", \"stage\": {}, \"dataset\": \"{}\", \"metric\": \"{}\", \"t_start\": {:.1}, \"t_end\": {:.1}, \"val_start\": {:.4}, \"val_end\": {:.4}, \"slope_per_day\": {:.4}}}{}",
+                r.id, r.stage, r.dataset, json_escape(r.metric), r.t_start_days, r.t_end_days, r.val_start, r.val_end, r.slope_per_day, comma
+            );
+        }
+        println!("  ],");
+        println!("  \"alignment_checks\": [");
+        for (idx, c) in report.alignment_checks.iter().enumerate() {
+            let comma = if idx + 1 < report.alignment_checks.len() { "," } else { "" };
+            println!(
+                "    {{\"id\": \"{}\", \"stage\": {}, \"observed_sim_delta\": {:.4}, \"expected_sign\": {}, \"passed\": {}, \"dataset\": \"{}\"}}{}",
+                c.id, c.stage, c.observed_sim_delta, c.expected_sign, c.passed, c.dataset, comma
+            );
+        }
+        println!("  ]");
+        println!("}}");
+    } else {
+        println!("=== Empirical Mammalian Longitudinal Kinetics ([mammal] via real NCBI GEO) ===");
+        println!(
+            "{:<38} {:>3} {:<10} {:>11} {:>7} {:>7} {:>10}",
+            "rate_id", "stg", "dataset", "window(d)", "start", "end", "slope/day"
+        );
+        for r in &report.empirical_rates {
+            println!(
+                "{:<38} {:>3} {:<10} {:>4.1}->{:<5.1} {:>7.2} {:>7.2} {:>+10.4}",
+                r.id, r.stage, r.dataset, r.t_start_days, r.t_end_days, r.val_start, r.val_end, r.slope_per_day
+            );
+        }
+        println!("\n=== Simulator-to-Empirical Trajectory Sign Alignment (R8) ===");
+        println!("{:<40} {:>3} {:>9} {:>6}  {}", "check_id", "stg", "sim_delta", "status", "dataset");
+        for c in &report.alignment_checks {
+            println!(
+                "{:<40} {:>3} {:>+9.3} {:>6}  {}",
+                c.id,
+                c.stage,
+                c.observed_sim_delta,
+                if c.passed { "PASS" } else { "FAIL" },
+                c.dataset
+            );
+        }
+        println!(
+            "\nverdict: {:?} | empirical={} | adult_human_timescale={}",
+            report.verdict,
+            report.empirical_provenance.quantification.tag(),
+            report.human_scaling_provenance.quantification.tag()
+        );
+    }
+
+    if passed { 0 } else { 2 }
+}
+
 fn main() {
     let args: Vec<String> = env::args().skip(1).collect();
     let code = match args.first().map(String::as_str) {
@@ -2141,6 +2267,7 @@ fn main() {
         Some("spatial") => cmd_spatial(&args[1..]),
         Some("paracrine") => cmd_paracrine(&args[1..]),
         Some("gaps") => cmd_gaps(&args[1..]),
+        Some("kinetics") => cmd_kinetics(&args[1..]),
         Some("mex-pseudobulk") => cmd_mex_pseudobulk(&args[1..]),
         Some("provenance") => cmd_provenance(),
         Some("-h") | Some("--help") | Some("help") => {

@@ -4,4 +4,4 @@ version = 4
 
 [[package]]
 name = "epimorph"
-version = "0.0.1"
+version = "1.0.0"

@@ -1,6 +1,6 @@
 # Phase 6 Technical Specification — Real Public GEO Empirical Calibration (`GSE143888`)
 
-**Status:** Implemented & verified against real NCBI GEO `GSE143888` (`40,190` cells, `302.7M` UMIs; see [calibration-gse143888.md](file:///C:/dev/epimorph/docs/calibration-gse143888.md)).
+**Status:** Implemented & verified against real NCBI GEO `GSE143888` (`40,190` cells, `302.7M` UMIs; see [calibration-gse143888.md](calibration-gse143888.md)).
 **Target Dataset:** NCBI GEO `GSE143888` — Johnson, Masias & Lehoczky (*Developmental Cell*, 2020): adult *Mus
 musculus* P3 digit-tip regeneration 10x Genomics scRNA-seq across 5 time points:
 - `GSM4276219` (`UA_BRI232`) — Unamputated adult control

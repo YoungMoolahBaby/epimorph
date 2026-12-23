@@ -10,6 +10,7 @@
 pub mod calibrated;
 pub mod chromatin;
 pub mod gaps;
+pub mod kinetics;
 pub mod matrix;
 pub mod mex;
 pub mod normalize;

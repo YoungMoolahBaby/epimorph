@@ -2,7 +2,7 @@
 
 This ledger tracks the exact biological distance between regenerating vertebrates/mammals and non-regenerating
 adult humans across every stage of `epimorph`. It mirrors the machine-checked registry in
-[src/gaps.rs](file:///C:/dev/epimorph/src/gaps.rs) (`epimorph gaps`).
+[src/gaps.rs](../src/gaps.rs) (`epimorph gaps`).
 
 ## Clade Status Legend
 - **NativeAdult:** Occurs spontaneously in adult non-digit organs.

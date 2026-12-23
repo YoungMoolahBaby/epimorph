@@ -22,18 +22,18 @@ capability cannot be gamed by a degenerate biological or statistical mimic.
 
 ## Phase 0 — Goodhart-Gated Foundation *(Complete)*
 
-- **Specs:** `R1`–`R9` ([spec.md](file:///C:/dev/epimorph/docs/spec.md)), anti-Goodhart framework
-  ([goodhart.md](file:///C:/dev/epimorph/docs/goodhart.md)), cited molecular GRN ([grn.md](file:///C:/dev/epimorph/docs/grn.md)),
-  curated public dataset registry ([datasets.md](file:///C:/dev/epimorph/docs/datasets.md)), updated stages and
+- **Specs:** `R1`–`R9` ([spec.md](spec.md)), anti-Goodhart framework
+  ([goodhart.md](goodhart.md)), cited molecular GRN ([grn.md](grn.md)),
+  curated public dataset registry ([datasets.md](datasets.md)), updated stages and
   open problems.
-- **Code:** 15-module coupled daily GRN executor ([src/lib.rs](file:///C:/dev/epimorph/src/lib.rs),
-  [src/program.rs](file:///C:/dev/epimorph/src/program.rs)), HGNC gene-panel & cell-cycle-confounder auditor
-  ([src/signature.rs](file:///C:/dev/epimorph/src/signature.rs)), and 20 passing integration + red-team tests
-  ([tests/program.rs](file:///C:/dev/epimorph/tests/program.rs)).
+- **Code:** 15-module coupled daily GRN executor ([src/lib.rs](../src/lib.rs),
+  [src/program.rs](../src/program.rs)), HGNC gene-panel & cell-cycle-confounder auditor
+  ([src/signature.rs](../src/signature.rs)), and 20 passing integration + red-team tests
+  ([tests/program.rs](../tests/program.rs)).
 
 ---
 
-## Phase 1 — Real Multi-Omics Ingestion, Normalization & CLI Auditor *(Complete — see [phase1-spec.md](file:///C:/dev/epimorph/docs/phase1-spec.md))*
+## Phase 1 — Real Multi-Omics Ingestion, Normalization & CLI Auditor *(Complete — see [phase1-spec.md](phase1-spec.md))*
 
 **Goal:** Run the Goodhart-gated bioinformatics auditor directly on real public pseudobulk expression matrices
 (from GEO / CELLxGENE), rather than only synthetic in-memory vectors.
@@ -65,7 +65,7 @@ capability cannot be gamed by a degenerate biological or statistical mimic.
 
 ---
 
-## Phase 2 — TF Regulon Activity & Chromatin-Accessibility Gates *(Complete — see [phase2-spec.md](file:///C:/dev/epimorph/docs/phase2-spec.md))*
+## Phase 2 — TF Regulon Activity & Chromatin-Accessibility Gates *(Complete — see [phase2-spec.md](phase2-spec.md))*
 
 **Goal:** Move beyond unweighted marker panel averages (which can be gamed by ectopic expression of 1–2 marker
 genes) to **directed TF regulon activity** and **chromatin-state verification**.
@@ -88,7 +88,7 @@ genes) to **directed TF regulon activity** and **chromatin-state verification**.
 
 ---
 
-## Phase 3 — Spatial Gradient Analysis & Ligand–Receptor Paracrine Verification *(Complete — see [phase3-spec.md](file:///C:/dev/epimorph/docs/phase3-spec.md))*
+## Phase 3 — Spatial Gradient Analysis & Ligand–Receptor Paracrine Verification *(Complete — see [phase3-spec.md](phase3-spec.md))*
 
 **Goal:** Replace scalar `spatial_polarity` with genuine **spatial transcriptomics geometry checks** and
 **multi-compartment ligand–receptor (L–R) coupling audits**.
@@ -114,14 +114,14 @@ genes) to **directed TF regulon activity** and **chromatin-state verification**.
 
 ---
 
-## Phase 4 — Empirical Calibration, Parameter Uncertainty & Safety-Envelope Sweeps *(Complete — see [phase4-spec.md](file:///C:/dev/epimorph/docs/phase4-spec.md))*
+## Phase 4 — Empirical Calibration, Parameter Uncertainty & Safety-Envelope Sweeps *(Complete — see [phase4-spec.md](phase4-spec.md))*
 
 **Goal:** Ground kinetic rates where longitudinal data exist, and map the **robust safety envelope** across
 remaining `[hypothesis]` uncertainties.
 
 ### Specifications
 - **Uncertainty-bounded parameters:** Replace point-estimate `[hypothesis]` rates in
-  [src/program.rs](file:///C:/dev/epimorph/src/program.rs) with `(min, nominal, max)` intervals derived from
+  [src/program.rs](../src/program.rs) with `(min, nominal, max)` intervals derived from
   longitudinal data (`GSE143888` time course, *Acomys* wound healing days, human peripheral nerve elongation
   ~1–3 mm/day, human fetal gestational timelines).
 - **Monte Carlo / Latin-hypercube sweep runner (`epimorph sweep`):**
@@ -136,14 +136,14 @@ remaining `[hypothesis]` uncertainties.
 
 ---
 
-## Phase 5 — Cross-Species Regenerative Gap Ledger (Axolotl → Mouse → Human) *(Complete — see [phase5-spec.md](file:///C:/dev/epimorph/docs/phase5-spec.md) & [cross-species.md](file:///C:/dev/epimorph/docs/cross-species.md))*
+## Phase 5 — Cross-Species Regenerative Gap Ledger (Axolotl → Mouse → Human) *(Complete — see [phase5-spec.md](phase5-spec.md) & [cross-species.md](cross-species.md))*
 
 **Goal:** Maintain a machine-readable, cited comparative ledger documenting exactly which regulatory edges are
 conserved, attenuated, or epigenetically locked in adult human tissue.
 
 ### Specifications
 - Structured comparative table (`docs/cross-species.md` + `data/cross_species.toml`) linking each open problem
-  in [open-problems.md](file:///C:/dev/epimorph/docs/open-problems.md) to:
+  in [open-problems.md](open-problems.md) to:
   1. Conserved vs. divergent regulons across axolotl (`GSE106269`), *Acomys* (`GSE224879`), *Mus* (`GSE135985`,
      `GSE143888`), and human (`rinn2006`, fetal urogenital atlases),
   2. Current empirical ceiling, and
@@ -154,6 +154,6 @@ conserved, attenuated, or epigenetically locked in adult human tissue.
 
 ## Immediate Next Sprint (Starting Phase 1)
 
-1. Add CLI subcommands (`simulate`, `audit`, `provenance`) to [src/main.rs](file:///C:/dev/epimorph/src/main.rs).
+1. Add CLI subcommands (`simulate`, `audit`, `provenance`) to [src/main.rs](../src/main.rs).
 2. Add within-sample normalization (`src/normalize.rs`) and Mouse→Human ortholog mapping (`src/orthologs.rs`).
 3. Add documented pseudobulk benchmark fixtures and scale-invariance / negative-control Goodhart tests.

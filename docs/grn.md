@@ -7,7 +7,7 @@ competence are unknown, the gap is marked `[hypothesis]`.
 > **RNA-seq vs. post-translational caveat:** Several central regulators in regeneration — notably **YAP1**
 > (nuclear translocation vs. cytoplasmic phosphorylation), **LATS1/2** (kinase activity), **TP53** (MDM2
 > stabilization), and **CASP3** (proteolytic cleavage) — are regulated primarily post-translationally rather than
-> by raw mRNA abundance. Transcriptomic panels in [src/signature.rs](file:///C:/dev/epimorph/src/signature.rs)
+> by raw mRNA abundance. Transcriptomic panels in [src/signature.rs](../src/signature.rs)
 > therefore use their **transcriptional readouts** (e.g., *CCN2* for YAP/TEAD+TGF-β output, *CDKN1A*/*BTG2* for
 > p53 quiescence, *LDHA*/*BNIP3*/*SLC2A1*/*DDIT3*/*BBC3* for hypoxia/apoptotic stress) rather than raw mRNA of
 > post-translationally gated proteins.
