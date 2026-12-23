@@ -1,0 +1,9 @@
+# PROVENANCE: synthetic-literature-derived (NOT raw ATAC-seq export)
+# Normalized enhancer open-chromatin fraction (0.0..=1.0) paired with mouse_blastema_benchmark.tsv
+region	uninjured_stump	d14_blastema_p3	fibrotic_scar	sarcoma_cc_hijack	nanog_spike_teratoma	zero_wnt_partial
+BLASTEMA_ENHANCERS	0.10	0.82	0.15	0.35	0.80	0.55
+LINEAGE_SUPER_ENHANCERS	0.92	0.86	0.80	0.30	0.65	0.82
+PLURIPOTENCY_ENHANCERS	0.02	0.05	0.02	0.10	0.48	0.04
+HOX13_LOCUS	0.75	0.85	0.50	0.30	0.70	0.75
+ADULT_HOMEOSTASIS_ENHANCERS	0.90	0.35	0.45	0.20	0.25	0.40
+SASP_ENHANCERS	0.05	0.06	0.35	0.10	0.08	0.06

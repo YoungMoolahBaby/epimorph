@@ -1,12 +1,18 @@
+use std::collections::BTreeMap;
 use std::env;
 use std::fs;
 use std::process;
 
+use epimorph::chromatin::{
+    evaluate_stage_chromatin, parse_chromatin_matrix, ChromatinProfile, ChromatinVerdict,
+    ALL_CHROMATIN_REGIONS,
+};
 use epimorph::matrix::{parse_matrix, CollisionPolicy};
 use epimorph::normalize::{
     normalize_mapped_sample, panel_mean_log2fc, InputScale, CLASS_SATURATION_SPECS,
 };
 use epimorph::orthologs::{map_to_human, OrthologRelation, Species, MOUSE_ORTHOLOGS};
+use epimorph::regulon::{evaluate_stage_regulons, RegulonAudit, RegulonVerdict, ALL_REGULONS};
 use epimorph::signature::{
     evaluate_stage_signature, ExpressionProfile, SignatureAudit, SignatureVerdict, StageGate,
     ALL_PANELS, FIBROSIS_EXCLUSION, HYPOXIA_NECROSIS_EXCLUSION, ONCOGENIC_EMT_EXCLUSION,
@@ -26,16 +32,18 @@ USAGE:
 
 AUDIT OPTIONS:
   --stage <wound|blastema|patterning|maturation-androgen|maturation-estrogen|termination>
-  --species <human|mouse>            (default: human)
+  --species <human|mouse>                   (default: human)
   --scale <pre-scaled|raw-counts|log2-cpm>  (default: pre-scaled)
-  --library-size <N>                 (optional override for raw-counts mode)
-  --baseline <sample_name>           (optional matched baseline column for log2FC readout)
-  --format <table|json>              (default: table)
+  --library-size <N>                        (optional override for raw-counts mode)
+  --baseline <sample_name>                  (optional matched baseline column for log2FC readout)
+  --regulons                                (also enforce signed TF->target regulon & discordance gates)
+  --chromatin <file.tsv|csv>                (optional ATAC/enhancer accessibility matrix paired by sample)
+  --format <table|json>                     (default: table)
 
 EXIT CODES:
   0  success (all audited samples passed)
   1  usage / parse / normalization error
-  2  one or more audited samples rejected by Goodhart or exclusion gates"
+  2  one or more audited samples rejected by Goodhart, regulon, chromatin, or exclusion gates"
     );
 }
 
@@ -188,10 +196,7 @@ fn verdict_detail(v: &SignatureVerdict) -> String {
             spatial_polarity,
             min_required,
             ..
-        } => format!(
-            "spatial_polarity={:?} < {:.2}",
-            spatial_polarity, min_required
-        ),
+        } => format!("spatial_polarity={:?} < {:.2}", spatial_polarity, min_required),
         SignatureVerdict::RejectedLowIdentity {
             panel,
             identity_score,
@@ -200,9 +205,55 @@ fn verdict_detail(v: &SignatureVerdict) -> String {
     }
 }
 
+fn regulon_failure_summary(audits: &[RegulonAudit]) -> Option<(&'static str, String)> {
+    for a in audits {
+        match &a.verdict {
+            RegulonVerdict::Pass => {}
+            RegulonVerdict::RejectedDiscordant { regulon, tf, tf_expr, activity } => {
+                return Some((
+                    "REJECTED_REGULON_DISCORDANT",
+                    format!("{}: {} mRNA={:.2} but target activity={:.2}", regulon, tf, tf_expr, activity),
+                ));
+            }
+            RegulonVerdict::RejectedMissingTargets { regulon, missing } => {
+                return Some((
+                    "REJECTED_REGULON_COVERAGE",
+                    format!("{} missing targets [{}]", regulon, missing.join(",")),
+                ));
+            }
+            RegulonVerdict::RejectedActivityOutOfBounds { regulon, activity, requirement } => {
+                return Some((
+                    "REJECTED_REGULON",
+                    format!("{}: activity={:.2} failed {:?}", regulon, activity, requirement),
+                ));
+            }
+        }
+    }
+    None
+}
+
+fn chromatin_failure_summary(v: &ChromatinVerdict) -> Option<(&'static str, String)> {
+    match v {
+        ChromatinVerdict::Pass => None,
+        ChromatinVerdict::RejectedInsufficientCoverage(regions) => {
+            let keys: Vec<&str> = regions.iter().map(|r| r.key()).collect();
+            Some(("REJECTED_CHROMATIN_COVERAGE", format!("missing [{}]", keys.join(","))))
+        }
+        ChromatinVerdict::RejectedEpigeneticGate(viols) => {
+            let parts: Vec<String> = viols
+                .iter()
+                .map(|x| format!("{}={:.2} ({})", x.region.key(), x.observed, x.mimic))
+                .collect();
+            Some(("REJECTED_CHROMATIN", parts.join("; ")))
+        }
+    }
+}
+
 struct SampleReport {
     name: String,
     audit: SignatureAudit,
+    final_label: &'static str,
+    final_detail: String,
     baseline_log2fc: Option<f64>,
     warnings: Vec<String>,
 }
@@ -220,6 +271,8 @@ fn cmd_audit(args: &[String]) -> i32 {
     let mut scale_str = "pre-scaled".to_string();
     let mut library_size: Option<f64> = None;
     let mut baseline_name: Option<String> = None;
+    let mut check_regulons = false;
+    let mut chromatin_path: Option<String> = None;
     let mut format = "table".to_string();
 
     let mut i = 0;
@@ -270,6 +323,17 @@ fn cmd_audit(args: &[String]) -> i32 {
                     return 1;
                 }
                 baseline_name = Some(args[i].clone());
+            }
+            "--regulons" => {
+                check_regulons = true;
+            }
+            "--chromatin" => {
+                i += 1;
+                if i >= args.len() {
+                    eprintln!("error: --chromatin requires a file path");
+                    return 1;
+                }
+                chromatin_path = Some(args[i].clone());
             }
             "--format" => {
                 i += 1;
@@ -346,6 +410,26 @@ fn cmd_audit(args: &[String]) -> i32 {
         }
     };
 
+    let chromatin_map: Option<BTreeMap<String, ChromatinProfile>> = match chromatin_path {
+        Some(ref cpath) => {
+            let ctext = match fs::read_to_string(cpath) {
+                Ok(c) => c,
+                Err(e) => {
+                    eprintln!("error reading chromatin file '{}': {}", cpath, e);
+                    return 1;
+                }
+            };
+            match parse_chromatin_matrix(&ctext) {
+                Ok(m) => Some(m),
+                Err(e) => {
+                    eprintln!("chromatin parse error: {}", e);
+                    return 1;
+                }
+            }
+        }
+        None => None,
+    };
+
     let collision_policy = CollisionPolicy::for_scale(scale);
     let matrix = match parse_matrix(&content, collision_policy) {
         Ok(m) => m,
@@ -355,7 +439,6 @@ fn cmd_audit(args: &[String]) -> i32 {
         }
     };
 
-    // Map and normalize every sample first so optional --baseline can be referenced cleanly.
     let mut mapped_norm = Vec::with_capacity(matrix.samples.len());
     for col in &matrix.samples {
         let mapped = map_to_human(species, &col.genes, collision_policy);
@@ -404,7 +487,30 @@ fn cmd_audit(args: &[String]) -> i32 {
 
     for (name, norm, warnings) in mapped_norm {
         let audit = evaluate_stage_signature(stage, &norm.profile);
-        if audit.verdict != SignatureVerdict::Pass {
+        let mut final_label = verdict_label(&audit.verdict);
+        let mut final_detail = verdict_detail(&audit.verdict);
+
+        // If RNA-seq panel passed, enforce optional Phase 2 signed regulon and chromatin gates.
+        if audit.verdict == SignatureVerdict::Pass && check_regulons {
+            let reg_audits = evaluate_stage_regulons(stage, &norm.profile);
+            if let Some((lbl, det)) = regulon_failure_summary(&reg_audits) {
+                final_label = lbl;
+                final_detail = det;
+            }
+        }
+        if final_label == "PASS" {
+            if let Some(ref cmap) = chromatin_map {
+                let empty = ChromatinProfile::new();
+                let cprof = cmap.get(&name).unwrap_or(&empty);
+                let cv = evaluate_stage_chromatin(stage, cprof);
+                if let Some((lbl, det)) = chromatin_failure_summary(&cv) {
+                    final_label = lbl;
+                    final_detail = det;
+                }
+            }
+        }
+
+        if final_label != "PASS" {
             any_failed = true;
         }
         let fc = match (&norm.log2_cpm, &baseline_log2) {
@@ -414,6 +520,8 @@ fn cmd_audit(args: &[String]) -> i32 {
         reports.push(SampleReport {
             name,
             audit,
+            final_label,
+            final_detail,
             baseline_log2fc: fc,
             warnings,
         });
@@ -442,8 +550,8 @@ fn cmd_audit(args: &[String]) -> i32 {
                 rep.audit.identity_score,
                 rep.audit.cell_cycle_score,
                 fc_json,
-                verdict_label(&rep.audit.verdict),
-                json_escape(&verdict_detail(&rep.audit.verdict)),
+                rep.final_label,
+                json_escape(&rep.final_detail),
                 warns_json.join(", "),
                 comma
             );
@@ -467,8 +575,8 @@ fn cmd_audit(args: &[String]) -> i32 {
                 rep.audit.identity_score,
                 rep.audit.cell_cycle_score,
                 fc_str,
-                verdict_label(&rep.audit.verdict),
-                verdict_detail(&rep.audit.verdict)
+                rep.final_label,
+                rep.final_detail
             );
         }
         let mut printed_warnings: Vec<&str> = Vec::new();
@@ -524,7 +632,32 @@ fn cmd_provenance() -> i32 {
         );
     }
 
-    println!("\n3. Normalization Gene-Class Saturation Priors ({} classes)", CLASS_SATURATION_SPECS.len());
+    println!("\n3. Signed TF->Target Regulons ({} regulons)", ALL_REGULONS.len());
+    for reg in ALL_REGULONS {
+        println!(
+            "   - {:<28} tf={:<6} mech={:<12} quant={:<12} targets={:<2} cite={}",
+            reg.name,
+            reg.tf,
+            reg.provenance.mechanism.tag(),
+            reg.provenance.quantification.tag(),
+            reg.targets.len(),
+            reg.provenance.citation
+        );
+    }
+
+    println!("\n4. Chromatin / Enhancer Accessibility Gates ({} regions)", ALL_CHROMATIN_REGIONS.len());
+    for &region in ALL_CHROMATIN_REGIONS {
+        let prov = region.provenance();
+        println!(
+            "   - {:<28} mech={:<12} quant={:<12} cite={}",
+            region.key(),
+            prov.mechanism.tag(),
+            prov.quantification.tag(),
+            prov.citation
+        );
+    }
+
+    println!("\n5. Normalization Gene-Class Saturation Priors ({} classes)", CLASS_SATURATION_SPECS.len());
     for spec in CLASS_SATURATION_SPECS {
         println!(
             "   - {:<28} log2(CPM+1)_sat={:<5.1} mech={:<12} quant={:<12} cite={}",
@@ -536,7 +669,7 @@ fn cmd_provenance() -> i32 {
         );
     }
 
-    println!("\n4. Cross-Species Ortholog Substitutions & Divergent Warnings");
+    println!("\n6. Cross-Species Ortholog Substitutions & Divergent Warnings");
     for rel in MOUSE_ORTHOLOGS {
         match *rel {
             OrthologRelation::FunctionalHomolog { mouse, human, note, provenance } => {
@@ -571,7 +704,7 @@ fn cmd_provenance() -> i32 {
             }
         }
     }
-    println!("\n5. Unproven Mechanism Debt ([hypothesis] mechanisms: {})", hyp_mechanisms.len());
+    println!("\n7. Unproven Mechanism Debt ([hypothesis] mechanisms: {})", hyp_mechanisms.len());
     for item in hyp_mechanisms {
         println!("   - {}", item);
     }

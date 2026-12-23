@@ -42,9 +42,18 @@ pub struct ExpressionMatrix {
     pub collisions: Vec<CollisionWarning>,
 }
 
+fn strip_quotes(s: &str) -> &str {
+    let trimmed = s.trim();
+    if trimmed.len() >= 2 && trimmed.starts_with('"') && trimmed.ends_with('"') {
+        trimmed[1..trimmed.len() - 1].trim()
+    } else {
+        trimmed
+    }
+}
+
 /// Parses a single-sample (`gene,value`) or multi-sample (`gene\tsample_a\tsample_b...`) delimited matrix.
-/// Blank lines and `#` comment lines are skipped. Duplicate gene rows are aggregated using `policy`
-/// and explicitly reported in `ExpressionMatrix::collisions`.
+/// Blank lines and `#` comment lines are skipped; UTF-8 BOMs and outer double quotes (e.g., R `write.csv`)
+/// are stripped. Duplicate gene rows (case-insensitive) are aggregated using `policy` and reported in `collisions`.
 pub fn parse_matrix(text: &str, policy: CollisionPolicy) -> Result<ExpressionMatrix, String> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let mut content_lines: Vec<(usize, &str)> = Vec::new();
@@ -62,7 +71,7 @@ pub fn parse_matrix(text: &str, policy: CollisionPolicy) -> Result<ExpressionMat
 
     let first_line = content_lines[0].1;
     let sep = if first_line.contains('\t') { '\t' } else { ',' };
-    let first_cols: Vec<&str> = first_line.split(sep).map(str::trim).collect();
+    let first_cols: Vec<&str> = first_line.split(sep).map(strip_quotes).collect();
     if first_cols.len() < 2 {
         return Err(format!("line {}: expected at least 2 columns", content_lines[0].0));
     }
@@ -89,10 +98,11 @@ pub fn parse_matrix(text: &str, policy: CollisionPolicy) -> Result<ExpressionMat
         })
         .collect();
 
-    let mut seen_counts: BTreeMap<String, usize> = BTreeMap::new();
+    // Track case-insensitive canonical key -> (first-seen display symbol, occurrence count)
+    let mut seen_counts: BTreeMap<String, (String, usize)> = BTreeMap::new();
 
     for &(line_no, line) in &content_lines[data_start..] {
-        let cols: Vec<&str> = line.split(sep).map(str::trim).collect();
+        let cols: Vec<&str> = line.split(sep).map(strip_quotes).collect();
         if cols.len() != n_samples + 1 {
             return Err(format!(
                 "line {}: expected {} columns, found {}",
@@ -122,8 +132,12 @@ pub fn parse_matrix(text: &str, policy: CollisionPolicy) -> Result<ExpressionMat
             continue;
         }
 
-        let count_entry = seen_counts.entry(gene.to_string()).or_insert(0);
-        *count_entry += 1;
+        let canon = gene.to_ascii_uppercase();
+        let entry = seen_counts
+            .entry(canon)
+            .or_insert_with(|| (gene.to_string(), 0));
+        entry.1 += 1;
+        let canonical_key = entry.0.clone();
 
         for (s_idx, &val_str) in cols[1..].iter().enumerate() {
             let val: f64 = val_str.parse().map_err(|_| {
@@ -133,7 +147,7 @@ pub fn parse_matrix(text: &str, policy: CollisionPolicy) -> Result<ExpressionMat
                 return Err(format!("line {}: non-finite value '{}' for gene '{}'", line_no, val_str, gene));
             }
             let map = &mut samples[s_idx].genes;
-            match map.get_mut(gene) {
+            match map.get_mut(&canonical_key) {
                 Some(existing) => match policy {
                     CollisionPolicy::Sum => *existing += val,
                     CollisionPolicy::Max => {
@@ -143,14 +157,14 @@ pub fn parse_matrix(text: &str, policy: CollisionPolicy) -> Result<ExpressionMat
                     }
                 },
                 None => {
-                    map.insert(gene.to_string(), val);
+                    map.insert(canonical_key.clone(), val);
                 }
             }
         }
     }
 
     let collisions = seen_counts
-        .into_iter()
+        .into_values()
         .filter(|(_, c)| *c > 1)
         .map(|(gene, occurrences)| CollisionWarning { gene, occurrences, policy })
         .collect();

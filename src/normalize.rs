@@ -121,6 +121,7 @@ pub enum NormalizationError {
     InsufficientBackgroundGenes { measured: usize, required: usize },
     ZeroLibrarySize,
     InvalidExplicitLibrarySize(f64),
+    ExplicitLibrarySizeBelowObserved { explicit: f64, observed: f64 },
 }
 
 impl std::fmt::Display for NormalizationError {
@@ -142,6 +143,11 @@ impl std::fmt::Display for NormalizationError {
             NormalizationError::InvalidExplicitLibrarySize(v) => {
                 write!(f, "explicit library size {} must be finite and > 0", v)
             }
+            NormalizationError::ExplicitLibrarySizeBelowObserved { explicit, observed } => write!(
+                f,
+                "explicit library size {} is smaller than observed total counts {} (would produce impossible CPM > 1e6)",
+                explicit, observed
+            ),
         }
     }
 }
@@ -191,10 +197,17 @@ pub fn normalize_sample(
                     return Err(NormalizationError::NegativeValue { gene: g.clone(), value: v });
                 }
             }
+            let observed_sum: f64 = genes.values().sum();
             let lib_size = match explicit_library_size {
                 Some(ls) => {
                     if !ls.is_finite() || ls <= 0.0 {
                         return Err(NormalizationError::InvalidExplicitLibrarySize(ls));
+                    }
+                    if ls + 1e-6 < observed_sum {
+                        return Err(NormalizationError::ExplicitLibrarySizeBelowObserved {
+                            explicit: ls,
+                            observed: observed_sum,
+                        });
                     }
                     ls
                 }
@@ -205,11 +218,10 @@ pub fn normalize_sample(
                             required: min_background_genes,
                         });
                     }
-                    let sum: f64 = genes.values().sum();
-                    if sum <= 0.0 {
+                    if observed_sum <= 0.0 {
                         return Err(NormalizationError::ZeroLibrarySize);
                     }
-                    sum
+                    observed_sum
                 }
             };
 
@@ -261,29 +273,63 @@ pub fn normalize_mapped_sample(
     spatial_polarity: Option<f64>,
     scale: InputScale,
 ) -> Result<NormalizedSample, NormalizationError> {
-    let adjusted_scale = match scale {
+    match scale {
         InputScale::RawCounts { min_background_genes, explicit_library_size } => {
-            if explicit_library_size.is_none() {
-                if mapped.original_gene_count < min_background_genes {
-                    return Err(NormalizationError::InsufficientBackgroundGenes {
-                        measured: mapped.original_gene_count,
-                        required: min_background_genes,
-                    });
+            for (g, &v) in &mapped.genes {
+                if !v.is_finite() {
+                    return Err(NormalizationError::NonFiniteValue { gene: g.clone() });
                 }
-                if mapped.original_total_sum <= 0.0 {
-                    return Err(NormalizationError::ZeroLibrarySize);
+                if v < 0.0 {
+                    return Err(NormalizationError::NegativeValue { gene: g.clone(), value: v });
                 }
-                InputScale::RawCounts {
-                    min_background_genes,
-                    explicit_library_size: Some(mapped.original_total_sum),
-                }
-            } else {
-                scale
             }
+            let lib_size = match explicit_library_size {
+                Some(ls) => {
+                    if !ls.is_finite() || ls <= 0.0 {
+                        return Err(NormalizationError::InvalidExplicitLibrarySize(ls));
+                    }
+                    if ls + 1e-6 < mapped.original_total_sum {
+                        return Err(NormalizationError::ExplicitLibrarySizeBelowObserved {
+                            explicit: ls,
+                            observed: mapped.original_total_sum,
+                        });
+                    }
+                    ls
+                }
+                None => {
+                    if mapped.original_gene_count < min_background_genes {
+                        return Err(NormalizationError::InsufficientBackgroundGenes {
+                            measured: mapped.original_gene_count,
+                            required: min_background_genes,
+                        });
+                    }
+                    if mapped.original_total_sum <= 0.0 {
+                        return Err(NormalizationError::ZeroLibrarySize);
+                    }
+                    mapped.original_total_sum
+                }
+            };
+
+            let mut log2_map = BTreeMap::new();
+            let mut scaled = BTreeMap::new();
+            for (g, &count) in &mapped.genes {
+                let cpm = (count / lib_size) * 1_000_000.0;
+                let l2 = (cpm + 1.0).log2();
+                let sat = saturation_log2_cpm(g);
+                log2_map.insert(g.clone(), l2);
+                scaled.insert(g.clone(), (l2 / sat).clamp(0.0, 1.0));
+            }
+            Ok(NormalizedSample {
+                profile: ExpressionProfile {
+                    genes: scaled,
+                    spatial_polarity: spatial_polarity.map(|p| p.clamp(0.0, 1.0)),
+                },
+                log2_cpm: Some(log2_map),
+                library_size: Some(lib_size),
+            })
         }
-        other => other,
-    };
-    normalize_sample(&mapped.genes, spatial_polarity, adjusted_scale)
+        other => normalize_sample(&mapped.genes, spatial_polarity, other),
+    }
 }
 
 /// Computes mean `log2FC = mean(log2(CPM_sample + 1) - log2(CPM_baseline + 1))` over a list of genes.

@@ -7,10 +7,12 @@
 //! provenance (`mechanism` vs. `quantification`, requirement `R9`) so hypothesized rates never hide behind
 //! qualitative mechanism citations.
 
+pub mod chromatin;
 pub mod matrix;
 pub mod normalize;
 pub mod orthologs;
 pub mod program;
+pub mod regulon;
 pub mod signature;
 
 /// Empirical support level for a biological mechanism or quantitative parameter (`R9`).

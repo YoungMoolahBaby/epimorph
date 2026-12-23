@@ -61,19 +61,24 @@ A dependency-free Rust crate:
 - [src/signature.rs](file:///C:/dev/epimorph/src/signature.rs) — Transcriptional HGNC gene-panel auditor with
   strict coverage checks, cell-cycle confounder detection, mean + peak-gene exclusions, pathway breadth floors,
   either-sex maturation axes, and spatial-gradient checks.
+- [src/regulon.rs](file:///C:/dev/epimorph/src/regulon.rs) — Signed directed TF→target regulon activity &
+  TF-vs-target discordance engine (rejects silent-transgene / unliganded-TF mimics).
+- [src/chromatin.rs](file:///C:/dev/epimorph/src/chromatin.rs) — Enhancer ATAC/H3K27ac chromatin-accessibility
+  gate (catches poised pre-teratoma pluripotency enhancers, erased lineage super-enhancers, locked *HOX13*).
 - [src/orthologs.rs](file:///C:/dev/epimorph/src/orthologs.rs) — Explicit Mouse→Human ortholog registry
   (`OneToOne`, `FunctionalHomolog` for `Cxcl1`/`Cxcl2` → `CXCL8`, `DivergentWarning` for `Fgf8`).
 - [src/normalize.rs](file:///C:/dev/epimorph/src/normalize.rs) — Scale-invariant normalization (`pre-scaled`,
-  `raw-counts` with background-gene guard, `log2-cpm`) + matched-baseline `log2FC`.
+  `raw-counts` with background-gene and library-size guards, `log2-cpm`) + matched-baseline `log2FC`.
 - [src/matrix.rs](file:///C:/dev/epimorph/src/matrix.rs) — Single- and multi-sample CSV/TSV reader (UTF-8 BOM
-  safe, explicit duplicate-gene collision aggregation + warnings).
-- [src/main.rs](file:///C:/dev/epimorph/src/main.rs) — CLI (`simulate`, `audit`, `provenance`).
-- [tests/program.rs](file:///C:/dev/epimorph/tests/program.rs) & [tests/phase1.rs](file:///C:/dev/epimorph/tests/phase1.rs) —
-  38 integration, bioinformatics, CLI, and red-team Goodhart tests.
+  and R-quoted CSV safe, case-insensitive duplicate-gene collision aggregation + warnings).
+- [src/main.rs](file:///C:/dev/epimorph/src/main.rs) — CLI (`simulate`, `audit [--regulons] [--chromatin]`, `provenance`).
+- [tests/program.rs](file:///C:/dev/epimorph/tests/program.rs), [tests/phase1.rs](file:///C:/dev/epimorph/tests/phase1.rs),
+  & [tests/phase2.rs](file:///C:/dev/epimorph/tests/phase2.rs) — 49 integration, bioinformatics, CLI, and red-team
+  Goodhart tests.
 
 ```bash
 cargo run -- simulate
-cargo run -- audit fixtures/synthetic/mouse_blastema_benchmark.tsv --stage blastema --species mouse --scale raw-counts --baseline uninjured_stump
+cargo run -- audit fixtures/synthetic/mouse_blastema_benchmark.tsv --stage blastema --species mouse --scale raw-counts --baseline uninjured_stump --regulons --chromatin fixtures/synthetic/mouse_blastema_chromatin.tsv
 cargo run -- provenance
 cargo test
 ```

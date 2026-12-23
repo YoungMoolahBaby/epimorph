@@ -252,12 +252,10 @@ pub fn map_to_human(
                         }
                     }
                     if !vals.is_empty() {
-                        // Conservative aggregation: mean for raw counts (avoids double-counting against
-                        // single-gene saturation), max for log/pre-scaled (any elevated homolog trips SASP).
-                        let agg_val = match collision_policy {
-                            CollisionPolicy::Sum => vals.iter().sum::<f64>() / (vals.len() as f64),
-                            CollisionPolicy::Max => vals.into_iter().fold(0.0_f64, f64::max),
-                        };
+                        // Use max across functional homologs in all modes: avoids double-counting when
+                        // both homologs are equal AND prevents a single-homolog spike (e.g. Cxcl2 high,
+                        // Cxcl1=0) from being diluted in half under raw-counts mode.
+                        let agg_val = vals.into_iter().fold(0.0_f64, f64::max);
                         genes.insert(human.to_string(), agg_val);
                         warnings.push(OrthologWarning {
                             human_symbol: human.to_string(),

@@ -170,6 +170,74 @@ fn utf8_bom_prefixed_excel_csv_parses_cleanly() {
 }
 
 #[test]
+fn r_write_csv_quoted_fields_and_case_collisions_are_handled() {
+    let r_csv = "\"gene\",\"sample_1\"\n\"PRRX1\",\"10\"\n\"prrx1\",\"15\"\n\"MSX1\",\"20\"\n";
+    let mat = parse_matrix(r_csv, CollisionPolicy::Sum).expect("R quoted csv must parse");
+    assert_eq!(mat.samples[0].name, "sample_1");
+    assert_eq!(mat.samples[0].genes.get("PRRX1"), Some(&25.0));
+    assert_eq!(mat.collisions.len(), 1);
+    assert_eq!(mat.collisions[0].occurrences, 2);
+}
+
+#[test]
+fn fake_small_explicit_library_size_is_rejected() {
+    let mut counts = BTreeMap::new();
+    counts.insert("PRRX1".to_string(), 500.0);
+    counts.insert("MSX1".to_string(), 500.0);
+    let err = normalize_sample(
+        &counts,
+        None,
+        InputScale::RawCounts {
+            min_background_genes: 500,
+            explicit_library_size: Some(100.0),
+        },
+    )
+    .expect_err("explicit library size < observed total counts must fail");
+    assert_eq!(
+        err,
+        NormalizationError::ExplicitLibrarySizeBelowObserved {
+            explicit: 100.0,
+            observed: 1000.0,
+        }
+    );
+}
+
+#[test]
+fn mouse_single_homolog_cxcl2_spike_is_not_diluted_under_raw_counts() {
+    let text = load_mouse_blastema_fixture();
+    let matrix = parse_matrix(&text, CollisionPolicy::Sum).unwrap();
+    let uninjured = matrix
+        .samples
+        .iter()
+        .find(|s| s.name == "uninjured_stump")
+        .unwrap();
+    let mut single_homolog_sasp = uninjured.genes.clone();
+    // Cxcl1 stays 0, ONLY Cxcl2 spikes to 60 counts (~60 CPM -> log2(61)/7.5 = 0.79 >> 0.35 peak ceiling)
+    single_homolog_sasp.insert("Cxcl1".to_string(), 0.0);
+    single_homolog_sasp.insert("Cxcl2".to_string(), 60.0);
+
+    let mapped = map_to_human(Species::Mouse, &single_homolog_sasp, CollisionPolicy::Sum);
+    let norm = normalize_mapped_sample(
+        &mapped,
+        None,
+        InputScale::RawCounts {
+            min_background_genes: DEFAULT_MIN_BACKGROUND_GENES,
+            explicit_library_size: None,
+        },
+    )
+    .unwrap();
+    let audit = evaluate_stage_signature(StageGate::Termination, &norm.profile);
+    match audit.verdict {
+        SignatureVerdict::RejectedExclusionTriggered(hits) => {
+            let hit = hits.iter().find(|h| h.panel == "senescence_sasp").expect("SASP hit");
+            assert_eq!(hit.peak_gene, "CXCL8");
+            assert!(hit.peak_value > hit.max_gene_ceiling);
+        }
+        other => panic!("expected Cxcl2-only SASP spike rejection, got {:?}", other),
+    }
+}
+
+#[test]
 fn duplicate_gene_rows_are_aggregated_deterministically_and_warned() {
     let csv = "\
 gene,sample_a

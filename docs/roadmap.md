@@ -65,7 +65,7 @@ capability cannot be gamed by a degenerate biological or statistical mimic.
 
 ---
 
-## Phase 2 — TF Regulon Activity & Chromatin-Accessibility Gates
+## Phase 2 — TF Regulon Activity & Chromatin-Accessibility Gates *(Complete — see [phase2-spec.md](file:///C:/dev/epimorph/docs/phase2-spec.md))*
 
 **Goal:** Move beyond unweighted marker panel averages (which can be gamed by ectopic expression of 1–2 marker
 genes) to **directed TF regulon activity** and **chromatin-state verification**.
