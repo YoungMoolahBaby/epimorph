@@ -39,11 +39,15 @@ fn spatial_grid_passes_and_is_invariant_to_coordinate_unit_scaling_and_translati
     assert_eq!(base_audit.verdict, SpatialVerdict::Pass, "got {:?}", base_audit.verdict);
     assert!(base_audit.derived_spatial_polarity >= 0.70);
 
-    // Scale coordinates by 1000x (mm -> um) and translate by (+500, -200).
+    // Scale coordinates by 1000x (mm -> um), rotate by 53 degrees, and translate by (+500, -200).
+    let theta = 53.0_f64.to_radians();
+    let (sin_t, cos_t) = theta.sin_cos();
     let mut transformed = base.clone();
     for s in &mut transformed.spots {
-        s.x = s.x * 1000.0 + 500.0;
-        s.y = s.y * 1000.0 - 200.0;
+        let rx = s.x * cos_t - s.y * sin_t;
+        let ry = s.x * sin_t + s.y * cos_t;
+        s.x = rx * 1000.0 + 500.0;
+        s.y = ry * 1000.0 - 200.0;
     }
     let tr_audit = evaluate_stage3_spatial(&transformed);
     assert_eq!(tr_audit.verdict, SpatialVerdict::Pass);

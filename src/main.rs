@@ -24,6 +24,7 @@ use epimorph::signature::{
 use epimorph::spatial::{
     evaluate_stage3_spatial, parse_spatial_spots, SpatialVerdict, SPATIAL_GEOMETRY_PROVENANCE,
 };
+use epimorph::sweep::{run_sweep, EnvelopeVerdict, SweepConfig};
 use epimorph::{program, run, Evidence, Tissue, Var};
 
 fn print_usage() {
@@ -33,6 +34,7 @@ epimorph — Goodhart-gated molecular GRN simulator & bioinformatics auditor
 
 USAGE:
   epimorph [simulate]
+  epimorph sweep [--samples 200] [--uncertainty 0.25] [--seed 42] [--min-pass 0.80] [--max-abort 0.02] [--format table|json]
   epimorph audit <file.tsv|csv> --stage <stage> [OPTIONS]
   epimorph spatial <spots.tsv|csv> [--format table|json]
   epimorph paracrine <compartments.tsv|csv> --stage <wound|blastema|patterning|outgrowth> [OPTIONS]
@@ -1068,10 +1070,191 @@ fn cmd_paracrine(args: &[String]) -> i32 {
     }
 }
 
+fn cmd_sweep(args: &[String]) -> i32 {
+    let mut cfg = SweepConfig::default();
+    let mut format = "table".to_string();
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--samples" => {
+                i += 1;
+                if i >= args.len() {
+                    eprintln!("error: --samples requires a positive integer");
+                    return 1;
+                }
+                match args[i].parse::<usize>() {
+                    Ok(v) if v >= 4 => cfg.samples = v,
+                    _ => {
+                        eprintln!("error: --samples must be an integer >= 4");
+                        return 1;
+                    }
+                }
+            }
+            "--uncertainty" => {
+                i += 1;
+                if i >= args.len() {
+                    eprintln!("error: --uncertainty requires a float in (0, 1)");
+                    return 1;
+                }
+                match args[i].parse::<f64>() {
+                    Ok(v) if v > 0.0 && v < 1.0 => cfg.uncertainty = v,
+                    _ => {
+                        eprintln!("error: --uncertainty must be in (0.0, 1.0)");
+                        return 1;
+                    }
+                }
+            }
+            "--seed" => {
+                i += 1;
+                if i >= args.len() {
+                    eprintln!("error: --seed requires an integer");
+                    return 1;
+                }
+                match args[i].parse::<u64>() {
+                    Ok(v) => cfg.seed = v,
+                    Err(_) => {
+                        eprintln!("error: invalid --seed '{}'", args[i]);
+                        return 1;
+                    }
+                }
+            }
+            "--min-pass" => {
+                i += 1;
+                if i >= args.len() {
+                    eprintln!("error: --min-pass requires a float in [0, 1]");
+                    return 1;
+                }
+                match args[i].parse::<f64>() {
+                    Ok(v) if (0.0..=1.0).contains(&v) => cfg.min_pass_rate = v,
+                    _ => {
+                        eprintln!("error: --min-pass must be in [0.0, 1.0]");
+                        return 1;
+                    }
+                }
+            }
+            "--max-abort" => {
+                i += 1;
+                if i >= args.len() {
+                    eprintln!("error: --max-abort requires a float in [0, 1]");
+                    return 1;
+                }
+                match args[i].parse::<f64>() {
+                    Ok(v) if (0.0..=1.0).contains(&v) => cfg.max_abort_rate = v,
+                    _ => {
+                        eprintln!("error: --max-abort must be in [0.0, 1.0]");
+                        return 1;
+                    }
+                }
+            }
+            "--format" => {
+                i += 1;
+                if i >= args.len() {
+                    eprintln!("error: --format requires 'table' or 'json'");
+                    return 1;
+                }
+                format = args[i].to_ascii_lowercase();
+                if format != "table" && format != "json" {
+                    eprintln!("error: unsupported --format '{}'", format);
+                    return 1;
+                }
+            }
+            "-h" | "--help" => {
+                print_usage();
+                return 0;
+            }
+            other => {
+                eprintln!("error: unknown sweep argument '{}'", other);
+                return 1;
+            }
+        }
+        i += 1;
+    }
+
+    let rep = run_sweep(&program::reference(), Tissue::stump(), cfg);
+    let robust = matches!(rep.verdict, EnvelopeVerdict::Robust { .. });
+
+    if format == "json" {
+        let sens_json: Vec<String> = rep
+            .sensitivities
+            .iter()
+            .take(6)
+            .map(|s| {
+                format!(
+                    "{{\"parameter\": \"{}\", \"corr_failure\": {:.4}, \"corr_genomic_instability\": {:.4}, \"corr_total_days\": {:.4}}}",
+                    s.parameter, s.corr_failure, s.corr_genomic_instability, s.corr_total_days
+                )
+            })
+            .collect();
+        println!(
+            "{{\"samples\": {}, \"uncertainty\": {:.3}, \"seed\": {}, \"pass_rate\": {:.4}, \"abort_rate\": {:.4}, \"complete\": {}, \"goodharted\": {}, \"stalled\": {}, \"blocked\": {}, \"aborted\": {}, \"robust\": {}, \"verdict\": \"{}\", \"top_sensitivities\": [{}]}}",
+            rep.outcomes.total(),
+            rep.config.uncertainty,
+            rep.config.seed,
+            rep.pass_rate,
+            rep.abort_rate,
+            rep.outcomes.complete,
+            rep.outcomes.goodharted,
+            rep.outcomes.stalled,
+            rep.outcomes.blocked,
+            rep.outcomes.aborted,
+            robust,
+            json_escape(&format!("{:?}", rep.verdict)),
+            sens_json.join(", ")
+        );
+    } else {
+        println!(
+            "=== LHS Safety-Envelope Sweep (n={}, uncertainty=+/-{:.0}%, seed={}) ===",
+            rep.outcomes.total(),
+            rep.config.uncertainty * 100.0,
+            rep.config.seed
+        );
+        println!(
+            "outcomes: complete={} ({:.1}%) | goodharted={} | stalled={} | blocked={} | aborted={} ({:.1}%)",
+            rep.outcomes.complete,
+            rep.pass_rate * 100.0,
+            rep.outcomes.goodharted,
+            rep.outcomes.stalled,
+            rep.outcomes.blocked,
+            rep.outcomes.aborted,
+            rep.abort_rate * 100.0
+        );
+        if let Some((p10, p50, p90)) = rep.completed_days_quantiles {
+            println!("completed duration (days): p10={} p50={} p90={}", p10, p50, p90);
+        }
+        let (g10, g50, g90) = rep.genomic_instability_quantiles;
+        println!(
+            "genomic instability quantiles: p10={:.3} p50={:.3} p90={:.3}",
+            g10, g50, g90
+        );
+        println!("\ntop sensitivity drivers (Spearman rho):");
+        println!("  {:<28} {:>9} {:>10} {:>9}", "parameter", "r_fail", "r_g_inst", "r_days");
+        for s in rep.sensitivities.iter().take(6) {
+            println!(
+                "  {:<28} {:>+9.3} {:>+10.3} {:>+9.3}",
+                s.parameter, s.corr_failure, s.corr_genomic_instability, s.corr_total_days
+            );
+        }
+        if !rep.failure_breakdown.is_empty() {
+            println!("\nfailure breakdown:");
+            for (k, v) in &rep.failure_breakdown {
+                println!("  - {:>4}x {}", v, k);
+            }
+        }
+        println!("\nverdict: {:?}", rep.verdict);
+    }
+
+    if robust {
+        0
+    } else {
+        2
+    }
+}
+
 fn main() {
     let args: Vec<String> = env::args().skip(1).collect();
     let code = match args.first().map(String::as_str) {
         None | Some("simulate") => cmd_simulate(),
+        Some("sweep") => cmd_sweep(&args[1..]),
         Some("audit") => cmd_audit(&args[1..]),
         Some("spatial") => cmd_spatial(&args[1..]),
         Some("paracrine") => cmd_paracrine(&args[1..]),

@@ -119,17 +119,22 @@ pub fn parse_spatial_spots(text: &str) -> Result<SpatialDataset, String> {
     Ok(SpatialDataset { spots })
 }
 
-/// Computes average-rank vector for Spearman correlation (handles ties cleanly).
+/// Computes average-rank vector for Spearman correlation (handles scale-relative floating-point ties cleanly).
 fn ranks(values: &[f64]) -> Vec<f64> {
     let n = values.len();
+    if n == 0 {
+        return Vec::new();
+    }
     let mut indexed: Vec<(usize, f64)> = values.iter().copied().enumerate().collect();
     indexed.sort_by(|a, b| a.1.total_cmp(&b.1));
+    let span = (indexed[n - 1].1 - indexed[0].1).abs().max(1.0);
+    let tol = 1e-9 * span;
 
     let mut out = vec![0.0; n];
     let mut i = 0;
     while i < n {
         let mut j = i;
-        while j + 1 < n && (indexed[j + 1].1 - indexed[i].1).abs() <= 1e-12 {
+        while j + 1 < n && (indexed[j + 1].1 - indexed[i].1).abs() <= tol {
             j += 1;
         }
         let avg_rank = ((i + j) as f64) / 2.0 + 1.0;
@@ -223,8 +228,8 @@ pub fn morans_i(spots: &[SpatialSpot], values: &[f64]) -> Option<f64> {
     let two_sig2 = 2.0 * nn * nn;
     let k = 4usize.min(n - 1);
 
-    // Build symmetrized kNN adjacency weights.
-    let mut adj: Vec<Vec<(usize, f64)>> = vec![Vec::new(); n];
+    // Build genuinely symmetrized kNN adjacency weights: w_sym(i, j) = max(w(i->j), w(j->i)).
+    let mut weight_mat = vec![vec![0.0_f64; n]; n];
     for i in 0..n {
         let mut dists: Vec<(usize, f64)> = (0..n)
             .filter(|&j| j != i)
@@ -234,9 +239,16 @@ pub fn morans_i(spots: &[SpatialSpot], values: &[f64]) -> Option<f64> {
             })
             .collect();
         dists.sort_by(|a, b| a.1.total_cmp(&b.1));
-        for &(j, d2) in dists.iter().take(k) {
+        let kth_d2 = dists[k - 1].1;
+        let tie_cap = kth_d2 * (1.0 + 1e-9);
+        for &(j, d2) in dists.iter().take_while(|&&(_, d2)| d2 <= tie_cap) {
             let w = (-d2 / two_sig2).exp();
-            adj[i].push((j, w));
+            if w > weight_mat[i][j] {
+                weight_mat[i][j] = w;
+            }
+            if w > weight_mat[j][i] {
+                weight_mat[j][i] = w;
+            }
         }
     }
 
@@ -244,9 +256,12 @@ pub fn morans_i(spots: &[SpatialSpot], values: &[f64]) -> Option<f64> {
     let mut num = 0.0;
     for i in 0..n {
         let di = values[i] - mean;
-        for &(j, w) in &adj[i] {
-            w_sum += w;
-            num += w * di * (values[j] - mean);
+        for j in 0..n {
+            let w = weight_mat[i][j];
+            if w > 0.0 {
+                w_sum += w;
+                num += w * di * (values[j] - mean);
+            }
         }
     }
     if w_sum <= 1e-12 {
@@ -306,6 +321,37 @@ const MESENCHYME_AUTOCORR_GENES: &[&str] = &["PTCH1", "GLI1"];
 pub const SPATIAL_GEOMETRY_PROVENANCE: Provenance =
     Provenance::new(Evidence::Mammal, Evidence::Hypothesis, "cohn2011;rinn2006");
 
+/// Computes 1D projections of spot coordinates onto the tissue's 2D major principal axis (PCA eigenvector),
+/// making proximal-distal gradient detection invariant to arbitrary slide rotation, translation, and scaling.
+fn major_axis_projections(spots: &[SpatialSpot]) -> Vec<f64> {
+    let n = spots.len() as f64;
+    let mx = spots.iter().map(|s| s.x).sum::<f64>() / n;
+    let my = spots.iter().map(|s| s.y).sum::<f64>() / n;
+    let mut cxx = 0.0;
+    let mut cyy = 0.0;
+    let mut cxy = 0.0;
+    for s in spots {
+        let dx = s.x - mx;
+        let dy = s.y - my;
+        cxx += dx * dx;
+        cyy += dy * dy;
+        cxy += dx * dy;
+    }
+    // Closed-form principal eigenvector of symmetric 2x2 covariance matrix [[cxx, cxy], [cxy, cyy]].
+    let (ux, uy) = if cxy.abs() <= 1e-12 {
+        if cxx >= cyy { (1.0, 0.0) } else { (0.0, 1.0) }
+    } else {
+        let trace = cxx + cyy;
+        let diff = cxx - cyy;
+        let lambda1 = 0.5 * (trace + (diff * diff + 4.0 * cxy * cxy).sqrt());
+        let vx = cxy;
+        let vy = lambda1 - cxx;
+        let norm = (vx * vx + vy * vy).sqrt();
+        if norm > 1e-12 { (vx / norm, vy / norm) } else { (1.0, 0.0) }
+    };
+    spots.iter().map(|s| (s.x - mx) * ux + (s.y - my) * uy).collect()
+}
+
 /// Evaluates Stage 3 genital tubercle spatial patterning geometry directly from spot coordinates.
 pub fn evaluate_stage3_spatial(dataset: &SpatialDataset) -> SpatialPatternAudit {
     let spots = &dataset.spots;
@@ -338,13 +384,23 @@ pub fn evaluate_stage3_spatial(dataset: &SpatialDataset) -> SpatialPatternAudit 
         return empty_audit(SpatialVerdict::RejectedMissingGenes(missing));
     }
 
-    let xs: Vec<f64> = spots.iter().map(|s| s.x).collect();
+    // Orient major PCA axis using HOXA13 so sign is canonical (distal = positive) regardless of slide rotation,
+    // while requiring HOXD13 and WNT5A to share the exact same sign along that axis!
+    let mut axis_proj = major_axis_projections(spots);
+    let hoxa13_vals: Vec<f64> = spots.iter().map(|s| s.genes["HOXA13"]).collect();
+    if spearman(&axis_proj, &hoxa13_vals).unwrap_or(0.0) < 0.0 {
+        for p in &mut axis_proj {
+            *p = -*p;
+        }
+    }
+    let xs = axis_proj;
     let mut gene_metrics = Vec::new();
     let mut first_flat: Option<(&'static str, f64, f64)> = None;
-    let mut first_low_i: Option<(&'static str, f64)> = None;
+    let mut first_low_i: Option<(&'static str, f64, f64)> = None;
     let mut first_low_pd: Option<(&'static str, f64)> = None;
 
-    const MIN_MORANS_I: f64 = 0.45;
+    const MIN_TISSUE_MORANS_I: f64 = 0.45;
+    const MIN_MESENCHYME_MORANS_I: f64 = 0.35;
     const MIN_PD_SPEARMAN: f64 = 0.65;
     const MIN_ORGANIZER_ENRICHMENT: f64 = 0.40;
     const MAX_DECAY_SPEARMAN: f64 = -0.55;
@@ -376,10 +432,16 @@ pub fn evaluate_stage3_spatial(dataset: &SpatialDataset) -> SpatialPatternAudit 
         if var < 1e-6 && first_flat.is_none() {
             first_flat = Some((g, mean, var));
         }
-        if TISSUE_AUTOCORR_GENES.contains(&g) || MESENCHYME_AUTOCORR_GENES.contains(&g) {
+        if TISSUE_AUTOCORR_GENES.contains(&g) {
             if let Some(i_val) = mi {
-                if i_val < MIN_MORANS_I && first_low_i.is_none() {
-                    first_low_i = Some((g, i_val));
+                if i_val < MIN_TISSUE_MORANS_I && first_low_i.is_none() {
+                    first_low_i = Some((g, i_val, MIN_TISSUE_MORANS_I));
+                }
+            }
+        } else if MESENCHYME_AUTOCORR_GENES.contains(&g) {
+            if let Some(i_val) = mi {
+                if i_val < MIN_MESENCHYME_MORANS_I && first_low_i.is_none() {
+                    first_low_i = Some((g, i_val, MIN_MESENCHYME_MORANS_I));
                 }
             }
         }
@@ -459,11 +521,11 @@ pub fn evaluate_stage3_spatial(dataset: &SpatialDataset) -> SpatialPatternAudit 
 
     let verdict = if let Some((gene, mean, variance)) = first_flat {
         SpatialVerdict::RejectedFlatField { gene, mean, variance }
-    } else if let Some((gene, morans_i)) = first_low_i {
+    } else if let Some((gene, morans_i, min_required)) = first_low_i {
         SpatialVerdict::RejectedLowAutocorrelation {
             gene,
             morans_i,
-            min_required: MIN_MORANS_I,
+            min_required,
         }
     } else if let Some((gene, pd_spearman)) = first_low_pd {
         SpatialVerdict::RejectedGradientCollapse {

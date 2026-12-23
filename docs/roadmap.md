@@ -114,7 +114,7 @@ genes) to **directed TF regulon activity** and **chromatin-state verification**.
 
 ---
 
-## Phase 4 — Empirical Calibration, Parameter Uncertainty & Safety-Envelope Sweeps
+## Phase 4 — Empirical Calibration, Parameter Uncertainty & Safety-Envelope Sweeps *(Complete — see [phase4-spec.md](file:///C:/dev/epimorph/docs/phase4-spec.md))*
 
 **Goal:** Ground kinetic rates where longitudinal data exist, and map the **robust safety envelope** across
 remaining `[hypothesis]` uncertainties.

@@ -16,6 +16,7 @@ pub mod program;
 pub mod regulon;
 pub mod signature;
 pub mod spatial;
+pub mod sweep;
 
 /// Empirical support level for a biological mechanism or quantitative parameter (`R9`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
